@@ -13,6 +13,7 @@ from django.core.management.base import CommandError
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
+from usuarios.catalog import PRODUCTOS_FLORES_CALI
 from usuarios.models import DetalleSolicitudPedido, Flor, SolicitudPedido, Usuario
 
 
@@ -765,6 +766,21 @@ class UsuarioRoutesTest(TestCase):
             '/static/usuarios/images/florescali/1022.webp',
         )
 
+    def test_inicio_refleja_precio_stock_e_imagen_del_inventario(self):
+        flor = Flor.objects.get(slug='bouquet-hortensias-lirios')
+        flor.precio = Decimal('175000.00')
+        flor.cantidad = 3
+        flor.save(update_fields=('precio', 'cantidad'))
+
+        response = self.client.get(reverse('inicio'))
+
+        self.assertContains(response, '$175.000')
+        self.assertContains(response, 'Últimas 3 unidades')
+        self.assertContains(
+            response,
+            '/static/usuarios/images/florescali/1029.webp',
+        )
+
     def test_catalogo_publico_oculta_las_flores_de_demo(self):
         slugs = (
             'rosa-blanca',
@@ -808,7 +824,7 @@ class UsuarioRoutesTest(TestCase):
         self.assertContains(response, 'Precio de referencia')
 
     def test_busqueda_parcial_sin_distinguir_mayusculas_ni_tildes_y_filtro_de_categoria(self):
-        response = self.client.get(reverse('catalogo'), {'q': 'Rosa Roja'})
+        response = self.client.get(reverse('catalogo'), {'q': 'Roja'})
         self.assertContains(response, 'Rosa Roja')
         self.assertEqual(
             [producto['slug'] for producto in response.context['productos']],
@@ -818,8 +834,8 @@ class UsuarioRoutesTest(TestCase):
         response = self.client.get(reverse('catalogo'), {'q': 'Ros'})
         self.assertContains(response, 'Rosa Roja')
         self.assertEqual(
-            [producto['slug'] for producto in response.context['productos']],
-            [
+            {producto['slug'] for producto in response.context['productos']},
+            {
                 'rosas-lirios',
                 'rosas-hortensias-azules',
                 'rosas-girasoles',
@@ -827,7 +843,7 @@ class UsuarioRoutesTest(TestCase):
                 'cofre-rosas-chocolates',
                 'hortensias-rosas-chocolates',
                 'rosa-roja',
-            ],
+            },
         )
 
         response = self.client.get(reverse('catalogo'), {'q': 'orquidea'})
@@ -1086,6 +1102,25 @@ class InventarioRoutesTest(TestCase):
         datos.update(overrides)
         return datos
 
+    def test_arreglos_del_catalogo_estan_en_inventario_con_cinco_unidades(self):
+        slugs = [producto['slug'] for producto in PRODUCTOS_FLORES_CALI]
+        flores = Flor.objects.filter(slug__in=slugs, activo=True)
+
+        self.assertEqual(flores.count(), len(PRODUCTOS_FLORES_CALI))
+        self.assertEqual(flores.filter(cantidad=5).count(), len(PRODUCTOS_FLORES_CALI))
+
+        response = self.client.get(
+            reverse('inventario'),
+            {'q': 'Cofre de rosas y chocolates'},
+        )
+
+        self.assertContains(response, 'Cofre de rosas y chocolates')
+        self.assertContains(response, '5 · Bajo')
+        self.assertContains(
+            response,
+            '/static/usuarios/images/florescali/1022.webp',
+        )
+
     def test_catalogo_existente_se_importa_con_stock_cero_hasta_que_se_registre(self):
         flor = Flor.objects.get(slug='rosa-roja')
         self.assertEqual(flor.cantidad, 0)
@@ -1170,7 +1205,7 @@ class InventarioRoutesTest(TestCase):
             precio='18500.00',
             cantidad=12,
         )
-        response = self.client.get(reverse('inventario'))
+        response = self.client.get(reverse('inventario'), {'q': 'Peonía'})
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'Peonía Coral')
         self.assertContains(response, '12 · Disponible')
@@ -1230,6 +1265,10 @@ class InventarioRoutesTest(TestCase):
         filas = response.context['filas_inventario']
         primera = filas[0]['flor']
         segunda = filas[1]['flor']
+        cantidades_originales = {
+            primera.pk: primera.cantidad,
+            segunda.pk: segunda.cantidad,
+        }
         datos = self._datos_stock_pagina(
             response,
             {primera.pk: 25, segunda.pk: 'cantidad-invalida'},
@@ -1241,8 +1280,8 @@ class InventarioRoutesTest(TestCase):
         self.assertContains(response, 'Ingresa una cantidad entera entre 0 y 2.147.483.647.')
         primera.refresh_from_db()
         segunda.refresh_from_db()
-        self.assertEqual(primera.cantidad, 0)
-        self.assertEqual(segunda.cantidad, 0)
+        self.assertEqual(primera.cantidad, cantidades_originales[primera.pk])
+        self.assertEqual(segunda.cantidad, cantidades_originales[segunda.pk])
 
     def test_guardado_masivo_rechaza_ids_de_flores_alterados(self):
         response = self.client.get(reverse('inventario'))
@@ -1255,13 +1294,14 @@ class InventarioRoutesTest(TestCase):
         ).first()
         datos['stocks-0-flor_id'] = str(flor_fuera_de_pagina.pk)
         flor = response.context['filas_inventario'][0]['flor']
+        cantidad_original = flor.cantidad
 
         response = self.client.post(reverse('inventario'), datos)
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'La lista de productos cambió')
         flor.refresh_from_db()
-        self.assertEqual(flor.cantidad, 0)
+        self.assertEqual(flor.cantidad, cantidad_original)
 
     def test_hu006_agrega_flor_y_la_publica_en_el_catalogo(self):
         response = self.client.post(reverse('crear_flor'), self._crear_flor())

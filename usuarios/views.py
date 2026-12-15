@@ -205,6 +205,11 @@ def _session_required(admin_only=False):
     return decorator
 
 
+def _imagen_para_flor(flor):
+    producto = PRODUCTOS_POR_SLUG.get(flor.slug)
+    return flor.imagen_url or (producto["imagen"] if producto else "")
+
+
 def _flor_para_catalogo(flor):
     return {
         "slug": flor.slug,
@@ -212,7 +217,7 @@ def _flor_para_catalogo(flor):
         "categoria": flor.categoria,
         "precio": flor.precio,
         "descripcion": flor.descripcion,
-        "imagen": flor.imagen_url or (
+        "imagen": _imagen_para_flor(flor) or (
             "https://images.unsplash.com/photo-1490750967868-88aa4486c946"
             "?auto=format&fit=crop&w=900&q=80"
         ),
@@ -252,10 +257,15 @@ def _obtener_producto(slug):
 
 
 def inicio(request):
-    productos_destacados = [
-        producto_para_vista(producto)
-        for producto in PRODUCTOS_FLORES_CALI[:3]
-    ]
+    productos_destacados = []
+    for producto_fijo in PRODUCTOS_FLORES_CALI:
+        producto = _obtener_producto(producto_fijo["slug"])
+        if producto is None:
+            continue
+        productos_destacados.append(producto_para_vista(producto))
+        if len(productos_destacados) == 3:
+            break
+
     categorias_destacadas = sorted({
         producto["categoria"] for producto in _todos_los_productos()
     })
@@ -718,6 +728,7 @@ def inventario(request):
     filas_inventario = []
     for flor, stock_form in zip(flores_pagina, stock_formset.forms):
         flor.precio_formateado = formato_cop(flor.precio)
+        flor.imagen_mostrada = _imagen_para_flor(flor)
         stock_form.fields["cantidad"].widget.attrs.update({
             "form": "bulk-stock-form",
             "aria-label": f"Unidades disponibles para {flor.nombre}",

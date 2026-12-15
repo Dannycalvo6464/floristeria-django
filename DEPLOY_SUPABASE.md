@@ -42,7 +42,7 @@ WhiteNoise sirve los archivos recopilados, incluidos los estáticos del admin de
 
 ## Base de datos y migraciones
 
-Las migraciones de usuarios incluyen `0001_initial` hasta `0009_hide_demo_catalogue`. La cuarta crea `flores`; la quinta y la séptima agregan productos de demostración; la octava registra sus imágenes y atribuciones; la novena oculta esas variedades de demostración del catálogo público. Los arreglos actuales se cargan desde el catálogo del proyecto y sus fotos se sirven desde archivos estáticos locales. Las solicitudes conservan una copia del nombre, categoría y precio para mantener el historial aunque un producto se archive.
+Las migraciones de usuarios incluyen `0001_initial` hasta `0010_seed_flores_cali_inventory`. La cuarta crea `flores`; la quinta y la séptima agregan productos de demostración; la octava registra sus imágenes y atribuciones; la novena oculta esas variedades de demostración del catálogo público; la décima registra los diez arreglos actuales en el inventario con cinco unidades iniciales cada uno, sin reemplazar los demás productos. Las fotos de esos arreglos se sirven desde archivos estáticos locales. Las solicitudes conservan una copia del nombre, categoría y precio para mantener el historial aunque un producto se archive.
 
 Antes de aplicar la migración en producción, confirma que `DATABASE_URL` corresponde al proyecto Supabase `Flores-cali-bd` y crea un respaldo. No ejecutes migraciones en el build.
 
@@ -52,7 +52,7 @@ En planes pagos, configura en Render **Pre-Deploy Command** `python manage.py mi
 python manage.py migrate --noinput && gunicorn Floristeria.wsgi:application
 ```
 
-Render registra el resultado de las migraciones en los logs de inicio. Tras el despliegue confirma que aparezca `Applying usuarios.0009_hide_demo_catalogue... OK` junto con las migraciones pendientes anteriores. `migrate` se ejecuta en cada inicio, pero Django solo aplica las migraciones pendientes.
+Render registra el resultado de las migraciones en los logs de inicio. Tras el despliegue confirma que aparezca `Applying usuarios.0010_seed_flores_cali_inventory... OK` junto con las migraciones pendientes anteriores. `migrate` se ejecuta en cada inicio, pero Django solo aplica las migraciones pendientes.
 
 ## Crear un administrador de la aplicación
 

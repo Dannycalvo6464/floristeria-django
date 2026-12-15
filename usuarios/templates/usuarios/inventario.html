@@ -65,8 +65,8 @@
                     <tr>
                         <td>
                             <div class="inventory-product">
-                                {% if flor.imagen_url %}
-                                    <img src="{{ flor.imagen_url }}" alt="" loading="lazy">
+                                {% if flor.imagen_mostrada %}
+                                    <img src="{{ flor.imagen_mostrada }}" alt="" loading="lazy">
                                 {% else %}
                                     <span class="inventory-product-placeholder" aria-hidden="true">✿</span>
                                 {% endif %}
