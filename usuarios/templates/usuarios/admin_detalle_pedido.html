@@ -1,0 +1,51 @@
+{% extends "usuarios/base.html" %}
+
+{% block title %}Solicitud #{{ solicitud.id }} | Administración{% endblock %}
+
+{% block content %}
+    <p><a class="text-link" href="{% url 'admin_pedidos' %}">← Volver a solicitudes</a></p>
+    <span class="eyebrow">Administración · Solicitud #{{ solicitud.id }}</span>
+    <h1 class="page-heading">Pedido de {{ solicitud.usuario_nombre }}</h1>
+    <p class="page-intro">{{ solicitud.usuario_correo }} · Recibido el {{ solicitud.creado_en|date:"j/m/Y H:i" }}</p>
+
+    <div class="order-receipt">
+        <section class="panel order-receipt-section">
+            <h2>Datos de entrega</h2>
+            <address>
+                {{ solicitud.direccion }}<br>
+                {{ solicitud.comuna }}, {{ solicitud.ciudad }}<br>
+                Código postal {{ solicitud.codigo_postal }}
+                {% if solicitud.detalles_domicilio %}<br>{{ solicitud.detalles_domicilio }}{% endif %}
+            </address>
+        </section>
+        <section class="panel order-receipt-section">
+            <h2>Productos solicitados</h2>
+            <ul class="checkout-product-list">
+                {% for producto in solicitud.productos %}
+                    <li>
+                        <span>{{ producto.nombre }} × {{ producto.cantidad }}</span>
+                        <strong>{{ producto.subtotal }}</strong>
+                    </li>
+                {% endfor %}
+            </ul>
+            <div class="checkout-total">
+                <span>Total de referencia</span>
+                <strong>{{ solicitud.total }}</strong>
+            </div>
+        </section>
+    </div>
+
+    <section class="panel order-receipt-section" aria-labelledby="status-title">
+        <h2 id="status-title">Gestionar estado</h2>
+        <p>Estado actual: <strong>{{ solicitud.estado }}</strong></p>
+        <form method="post">
+            {% csrf_token %}
+            <div class="form-field">
+                {{ form.estado.label_tag }}
+                {{ form.estado }}
+                {% for error in form.estado.errors %}<p class="error-text" role="alert">{{ error }}</p>{% endfor %}
+            </div>
+            <button class="btn" type="submit">Guardar estado</button>
+        </form>
+    </section>
+{% endblock %}

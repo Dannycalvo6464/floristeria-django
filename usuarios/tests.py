@@ -2,12 +2,14 @@ import json
 import re
 from io import StringIO
 from decimal import Decimal
+from types import SimpleNamespace
 from urllib.error import HTTPError
 from unittest.mock import patch
 
 from django.contrib.auth.hashers import check_password, identify_hasher
 from django.core import mail
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
@@ -18,7 +20,7 @@ class UsuarioRoutesTest(TestCase):
     def setUp(self):
         Flor.objects.filter(
             slug__in=('rosa-roja', 'ramo-tulipanes', 'orquidea-blanca', 'lirio-del-valle')
-        ).update(cantidad=100)
+        ).update(cantidad=100, activo=True)
 
     def _login_como(self, tipo='Usuario'):
         usuario = Usuario.objects.create(
@@ -449,7 +451,24 @@ class UsuarioRoutesTest(TestCase):
         )
         self.assertContains(response, 'EMAIL_HOST')
         self.assertContains(response, 'EMAIL_HOST_PASSWORD')
+        self.assertContains(response, 'EMAIL_PROVIDER=resend')
+        self.assertContains(response, 'archivo .env local')
         self.assertContains(response, 'La recuperación por correo aún no está configurada')
+
+    @override_settings(
+        EMAIL_PROVIDER='resend',
+        RESEND_API_KEY='',
+        DEFAULT_FROM_EMAIL='',
+    )
+    def test_recuperacion_informa_configuracion_resend_pendiente(self):
+        response = self.client.post(
+            reverse('recuperar_contrasena'),
+            {'correo': 'ana@flores.com'},
+        )
+
+        self.assertContains(response, 'RESEND_API_KEY')
+        self.assertContains(response, 'DEFAULT_FROM_EMAIL')
+        self.assertContains(response, 'archivo .env local')
 
     @override_settings(
         EMAIL_PROVIDER='resend',
@@ -717,6 +736,68 @@ class UsuarioRoutesTest(TestCase):
         self.assertNotContains(response, 'datos de demostración existentes en el catálogo')
         self.assertNotContains(response, 'Catálogo demostrativo.')
 
+    def test_inicio_enlaza_a_categorias_del_catalogo(self):
+        Flor.objects.create(
+            nombre='Rosa de prueba',
+            slug='rosa-de-prueba',
+            categoria='Rosas',
+            descripcion='Producto para probar el acceso por categoría.',
+            precio=Decimal('15000.00'),
+            cantidad=4,
+        )
+
+        response = self.client.get(reverse('inicio'))
+
+        self.assertContains(response, 'Rosas')
+        self.assertContains(response, 'categoria=Rosas')
+        catalog_response = self.client.get(
+            reverse('catalogo'),
+            {'categoria': 'Rosas'},
+        )
+        self.assertContains(catalog_response, 'Rosa de prueba')
+
+    def test_catalogo_muestra_arreglos_de_flores_cali_con_fotos_locales(self):
+        response = self.client.get(reverse('catalogo'))
+
+        self.assertContains(response, 'Cofre de rosas y chocolates')
+        self.assertContains(
+            response,
+            '/static/usuarios/images/florescali/1022.webp',
+        )
+
+    def test_catalogo_publico_oculta_las_flores_de_demo(self):
+        slugs = (
+            'rosa-blanca',
+            'rosa-amarilla',
+            'rosa-rosada',
+            'clavel-rojo',
+            'clavel-blanco',
+            'mini-clavel-surtido',
+            'crisantemo-blanco',
+            'crisantemo-pompon-amarillo',
+            'hortensia-azul',
+            'hortensia-rosada',
+            'astromelia-surtida',
+            'astromelia-blanca',
+            'gerbera-naranja',
+            'gerbera-fucsia',
+            'lirio-oriental-blanco',
+            'lirio-asiatico-amarillo',
+            'orquidea-cattleya',
+            'orquidea-cymbidium',
+            'girasol',
+            'heliconia-rostrata',
+        )
+        self.assertEqual(
+            Flor.objects.filter(slug__in=slugs, activo=False).count(),
+            20,
+        )
+
+        response = self.client.get(reverse('catalogo'))
+
+        self.assertContains(response, 'Bouquet de hortensias y lirios')
+        self.assertNotContains(response, 'Astromelia Surtida')
+
     def test_detalle_producto_no_muestra_aviso_de_inventario_no_disponible(self):
         response = self.client.get(
             reverse('detalle_producto', kwargs={'slug': 'rosa-roja'})
@@ -739,12 +820,13 @@ class UsuarioRoutesTest(TestCase):
         self.assertEqual(
             [producto['slug'] for producto in response.context['productos']],
             [
-                'heliconia-rostrata',
-                'hortensia-rosada',
-                'rosa-amarilla',
-                'rosa-blanca',
+                'rosas-lirios',
+                'rosas-hortensias-azules',
+                'rosas-girasoles',
+                'ramo-mini-ternura',
+                'cofre-rosas-chocolates',
+                'hortensias-rosas-chocolates',
                 'rosa-roja',
-                'rosa-rosada',
             ],
         )
 
@@ -951,6 +1033,34 @@ class UsuarioRoutesTest(TestCase):
 
 class InventarioRoutesTest(TestCase):
     def setUp(self):
+        Flor.objects.filter(
+            slug__in=(
+                'rosa-roja',
+                'ramo-tulipanes',
+                'orquidea-blanca',
+                'lirio-del-valle',
+                'rosa-blanca',
+                'rosa-amarilla',
+                'rosa-rosada',
+                'clavel-rojo',
+                'clavel-blanco',
+                'mini-clavel-surtido',
+                'crisantemo-blanco',
+                'crisantemo-pompon-amarillo',
+                'hortensia-azul',
+                'hortensia-rosada',
+                'astromelia-surtida',
+                'astromelia-blanca',
+                'gerbera-naranja',
+                'gerbera-fucsia',
+                'lirio-oriental-blanco',
+                'lirio-asiatico-amarillo',
+                'orquidea-cattleya',
+                'orquidea-cymbidium',
+                'girasol',
+                'heliconia-rostrata',
+            )
+        ).update(activo=True)
         self.admin = Usuario.objects.create(
             nombre='Admin',
             correo='admin@flores.com',
@@ -1352,3 +1462,119 @@ class InventarioRoutesTest(TestCase):
 
         self.assertRedirects(response, reverse('carrito'))
         self.assertFalse(SolicitudPedido.objects.exists())
+
+    def test_gestion_de_pedidos_requiere_administrador(self):
+        guest_client = Client()
+        list_url = reverse('admin_pedidos')
+        detail_url = reverse('admin_detalle_pedido', kwargs={'solicitud_id': 1})
+        self.assertRedirects(guest_client.get(list_url), reverse('login'))
+        self.assertRedirects(guest_client.get(detail_url), reverse('login'))
+
+        usuario = Usuario.objects.create(
+            nombre='Cliente',
+            correo='cliente@flores.com',
+            contrasena='legacy',
+            tipo='Usuario',
+        )
+        normal_client = Client()
+        session = normal_client.session
+        session['usuario_id'] = usuario.pk
+        session.save()
+        self.assertEqual(normal_client.get(list_url).status_code, 403)
+        self.assertEqual(normal_client.get(detail_url).status_code, 403)
+
+    def test_admin_consulta_detalle_y_actualiza_estado_del_pedido(self):
+        solicitud = SolicitudPedido.objects.create(
+            usuario=self.admin,
+            direccion='Calle 5 # 10-20',
+            codigo_postal='760001',
+            ciudad='Cali',
+            comuna='19',
+            datos_autorizados=True,
+            total_referencia=Decimal('24000.00'),
+        )
+        DetalleSolicitudPedido.objects.create(
+            solicitud=solicitud,
+            producto_slug='rosa-roja',
+            producto_nombre='Rosa Roja',
+            categoria='Rosas',
+            cantidad=2,
+            precio_unitario_referencia=Decimal('12000.00'),
+        )
+
+        list_response = self.client.get(reverse('admin_pedidos'))
+        self.assertContains(list_response, 'Solicitud #{}'.format(solicitud.pk))
+        self.assertContains(list_response, 'admin@flores.com')
+        self.assertContains(list_response, 'Pendiente de revisión')
+
+        detail_url = reverse(
+            'admin_detalle_pedido',
+            kwargs={'solicitud_id': solicitud.pk},
+        )
+        detail_response = self.client.get(detail_url)
+        self.assertContains(detail_response, 'Calle 5 # 10-20')
+        self.assertContains(detail_response, 'Rosa Roja × 2')
+        self.assertContains(detail_response, '$24.000')
+
+        invalid_response = self.client.post(detail_url, {'estado': 'desconocido'})
+        self.assertEqual(invalid_response.status_code, 200)
+        solicitud.refresh_from_db()
+        self.assertEqual(solicitud.estado, SolicitudPedido.Estado.PENDIENTE)
+
+        response = self.client.post(detail_url, {'estado': SolicitudPedido.Estado.CONTACTADO})
+        self.assertRedirects(response, detail_url)
+        solicitud.refresh_from_db()
+        self.assertEqual(solicitud.estado, SolicitudPedido.Estado.CONTACTADO)
+
+
+class CreateAdminCommandTest(TestCase):
+    def test_create_admin_rechaza_sqlite_para_evitar_guardar_en_local(self):
+        with self.assertRaisesMessage(CommandError, 'no es PostgreSQL'):
+            call_command('create_admin')
+
+        self.assertFalse(Usuario.objects.exists())
+
+    def test_create_admin_guarda_hash_y_rol_administrador(self):
+        with (
+            patch(
+                'usuarios.management.commands.create_admin.connection',
+                SimpleNamespace(vendor='postgresql'),
+            ),
+            patch('builtins.input', side_effect=['Ana Admin', 'ana-admin@flores.com']),
+            patch(
+                'usuarios.management.commands.create_admin.getpass',
+                side_effect=['RosasCali#Fuerte2026', 'RosasCali#Fuerte2026'],
+            ),
+        ):
+            call_command('create_admin', stdout=StringIO())
+
+        usuario = Usuario.objects.get(correo='ana-admin@flores.com')
+        self.assertEqual(usuario.tipo, 'Administrador')
+        self.assertTrue(usuario.activo)
+        self.assertTrue(check_password('RosasCali#Fuerte2026', usuario.contrasena))
+
+    def test_create_admin_puede_promover_una_cuenta_existente(self):
+        usuario = Usuario.objects.create(
+            nombre='Ana',
+            correo='ana@flores.com',
+            contrasena='legacy',
+            tipo='Usuario',
+            activo=False,
+        )
+
+        with (
+            patch(
+                'usuarios.management.commands.create_admin.connection',
+                SimpleNamespace(vendor='postgresql'),
+            ),
+            patch(
+                'builtins.input',
+                side_effect=['Ana', 'ana@flores.com', 's'],
+            ),
+        ):
+            call_command('create_admin', stdout=StringIO())
+
+        usuario.refresh_from_db()
+        self.assertEqual(usuario.tipo, 'Administrador')
+        self.assertTrue(usuario.activo)
+        self.assertEqual(usuario.contrasena, 'legacy')

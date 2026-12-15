@@ -28,6 +28,23 @@
             </a>
         </div>
     </section>
+    <section class="dashboard-section" aria-labelledby="orders-title">
+        <div class="section-heading">
+            <div>
+                <span class="eyebrow">Pedidos</span>
+                <h2 id="orders-title">Solicitudes de pedido</h2>
+                <p>Revisa los productos y datos de entrega, y actualiza el estado de cada solicitud.</p>
+            </div>
+        </div>
+        <div class="dashboard-grid">
+            <a class="dashboard-card" href="{% url 'admin_pedidos' %}">
+                <span class="dashboard-icon" aria-hidden="true">▤</span>
+                <span class="dashboard-card-title">Gestionar pedidos</span>
+                <span class="dashboard-card-description">Consulta las solicitudes registradas y administra su estado.</span>
+                <span class="dashboard-card-action">Abrir pedidos <span aria-hidden="true">→</span></span>
+            </a>
+        </div>
+    </section>
     <section class="dashboard-section" aria-labelledby="accounts-title">
         <div class="section-heading">
             <div>

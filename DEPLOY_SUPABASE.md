@@ -16,7 +16,9 @@ Actualiza el servicio web existente conectado al repositorio actual; no hace fal
 
 La configuración de seguridad activa cookies Secure/HttpOnly, redirección HTTPS, proxy HTTPS y HSTS cuando `DJANGO_DEBUG=false`. No pongas `https://` en `DJANGO_ALLOWED_HOSTS`; sí se necesita en `DJANGO_CSRF_TRUSTED_ORIGINS`.
 
-La recuperación envía un código de seis dígitos a las cuentas activas. El código se guarda como hash en la sesión, vence en 10 minutos y se invalida tras cinco intentos fallidos. Configura un proveedor de correo:
+La recuperación envía un código de seis dígitos a las cuentas activas. El código se guarda como hash en la sesión, vence en 10 minutos y se invalida tras cinco intentos fallidos. Las cuentas de esta aplicación viven en la tabla Django `usuarios`; no son usuarios de Supabase Auth. Por eso, el correo de recuperación de Supabase Auth no puede restablecer estas contraseñas. El SMTP de prueba de Supabase Auth solo envía a direcciones autorizadas del equipo y tiene límites bajos; una Edge Function también necesita un proveedor de correo externo. Consulta [SMTP de Supabase Auth](https://supabase.com/docs/guides/auth/auth-smtp) y [Edge Functions](https://supabase.com/docs/guides/functions).
+
+La integración directa con la API de Resend ya está implementada y no requiere SMTP. Configura `EMAIL_PROVIDER=resend`, `RESEND_API_KEY` y `DEFAULT_FROM_EMAIL` en Render; para desarrollo local, usa `.env`. Verifica el dominio del remitente con el proveedor para enviar a otros destinatarios. No pegues la API key en el chat ni la guardes en Git. También se puede elegir un proveedor SMTP:
 
 | Variable | Uso |
 | --- | --- |
@@ -29,18 +31,18 @@ La recuperación envía un código de seis dígitos a las cuentas activas. El c�
 | `EMAIL_USE_TLS` | `true` con STARTTLS (habitualmente puerto 587). |
 | `EMAIL_USE_SSL` | `true` solo si el proveedor requiere TLS implícito; no combinar con `EMAIL_USE_TLS`. |
 
-En Render puedes usar `EMAIL_PROVIDER=resend`, `RESEND_API_KEY` y un `DEFAULT_FROM_EMAIL` aprobado por Resend. Mantén la clave como variable privada; nunca la guardes en Git ni la compartas por chat. Las cuentas/remitentes de prueba del proveedor pueden tener restricciones de destinatario hasta verificar un dominio. La aplicación maneja fallos del proveedor sin devolver un error 500. Los enlaces no se muestran en pantalla ni se escriben en consola.
+En Render agrega `RESEND_API_KEY` como variable privada y define el remitente aprobado por Resend. Los remitentes de prueba pueden tener restricciones de destinatario hasta verificar un dominio. La aplicación maneja fallos del proveedor sin devolver un error 500. El código no se muestra en pantalla ni se escribe en consola.
 
 ## Comandos del servicio
 
 - **Build Command:** `pip install -r requirements.txt && python manage.py collectstatic --no-input`
 - **Start Command (plan Free):** `python manage.py migrate --noinput && gunicorn Floristeria.wsgi:application`
 
-WhiteNoise sirve los archivos recopilados, incluidos los estáticos del admin de Django. La interfaz de Flores Cali conserva sus plantillas y estilos actuales; la plantilla del catálogo carga fotografías desde Unsplash.
+WhiteNoise sirve los archivos recopilados, incluidos los estáticos del admin de Django y las fotografías locales del catálogo.
 
 ## Base de datos y migraciones
 
-Las migraciones de usuarios incluyen `0001_initial`, `0002_usuario_activo`, `0003_add_delivery_order_requests`, `0004_flor`, `0005_seed_catalog_inventory`, `0006_usuario_direccion`, `0007_seed_colombian_flowers` y `0008_flower_images_and_attribution`. La cuarta crea la tabla `flores`; la quinta incorpora al inventario los cuatro productos que ya estaban en el catálogo; la sexta añade la dirección al perfil; la séptima incorpora 20 variedades florales cultivadas en Colombia; la octava asigna imágenes individuales y su atribución/fuente. Las flores nuevas inician con cantidad **0**: un administrador debe registrar existencias reales antes de aceptar solicitudes. Las solicitudes conservan una copia del nombre, categoría y precio para mantener el historial aunque un producto se archive.
+Las migraciones de usuarios incluyen `0001_initial` hasta `0009_hide_demo_catalogue`. La cuarta crea `flores`; la quinta y la séptima agregan productos de demostración; la octava registra sus imágenes y atribuciones; la novena oculta esas variedades de demostración del catálogo público. Los arreglos actuales se cargan desde el catálogo del proyecto y sus fotos se sirven desde archivos estáticos locales. Las solicitudes conservan una copia del nombre, categoría y precio para mantener el historial aunque un producto se archive.
 
 Antes de aplicar la migración en producción, confirma que `DATABASE_URL` corresponde al proyecto Supabase `Flores-cali-bd` y crea un respaldo. No ejecutes migraciones en el build.
 
@@ -50,7 +52,18 @@ En planes pagos, configura en Render **Pre-Deploy Command** `python manage.py mi
 python manage.py migrate --noinput && gunicorn Floristeria.wsgi:application
 ```
 
-Render registra el resultado de las migraciones en los logs de inicio. Tras el despliegue confirma que aparezca `Applying usuarios.0008_flower_images_and_attribution... OK` junto con las migraciones pendientes anteriores. `migrate` se ejecuta en cada inicio, pero Django solo aplica las migraciones pendientes.
+Render registra el resultado de las migraciones en los logs de inicio. Tras el despliegue confirma que aparezca `Applying usuarios.0009_hide_demo_catalogue... OK` junto con las migraciones pendientes anteriores. `migrate` se ejecuta en cada inicio, pero Django solo aplica las migraciones pendientes.
+
+## Crear un administrador de la aplicación
+
+Ejecuta el comando desde Render Shell o desde una terminal local configurada para conectar con Supabase:
+
+```sh
+python manage.py shell -c "from django.db import connection; connection.ensure_connection(); print(connection.vendor)"
+python manage.py create_admin
+```
+
+La primera línea debe imprimir `postgresql` y confirmar la conexión. Si Render Free no ofrece Shell, copia la URI de PostgreSQL de Supabase a `DATABASE_URL` en tu `.env` local (no en `.env.example`) y ejecuta ambas líneas desde la carpeta del proyecto. No compartas ni subas esa URI a Git. El comando de creación se cancela si detecta SQLite. Solicita el nombre, el correo y la contraseña de forma interactiva; guarda la contraseña hasheada. Si el correo ya pertenece a una cuenta, pregunta antes de promoverla y activarla como administrador. Esta es la cuenta propia de la aplicación (`usuarios.Usuario`); `createsuperuser` de Django no crea este tipo de cuenta.
 
 ## Inventario del sprint
 

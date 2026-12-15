@@ -30,6 +30,7 @@ from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 
 from .catalog import (
+    PRODUCTOS_FLORES_CALI,
     PRODUCTOS,
     PRODUCTOS_POR_SLUG,
     RECOMENDACIONES,
@@ -40,6 +41,7 @@ from .context_processors import get_cart_quantity
 from .forms import (
     CantidadFlorForm,
     DireccionEntregaForm,
+    EstadoSolicitudPedidoForm,
     FlorInventarioForm,
     InventarioStockForm,
     PerfilUsuarioForm,
@@ -250,16 +252,20 @@ def _obtener_producto(slug):
 
 
 def inicio(request):
-    productos_inventario = _productos_inventario()
-    productos_destacados = (
-        [producto_para_vista(p) for p in productos_inventario[:3]]
-        if productos_inventario
-        else [producto_para_vista(p) for p in PRODUCTOS[:3]]
-    )
+    productos_destacados = [
+        producto_para_vista(producto)
+        for producto in PRODUCTOS_FLORES_CALI[:3]
+    ]
+    categorias_destacadas = sorted({
+        producto["categoria"] for producto in _todos_los_productos()
+    })
     return render(
         request,
         "usuarios/inicio.html",
-        {"productos_destacados": productos_destacados},
+        {
+            "productos_destacados": productos_destacados,
+            "categorias_destacadas": categorias_destacadas,
+        },
     )
 
 
@@ -436,16 +442,22 @@ def recuperar_contrasena(request):
                 settings.RESEND_API_KEY and settings.DEFAULT_FROM_EMAIL
             )
             config_variables = "RESEND_API_KEY y DEFAULT_FROM_EMAIL"
+            alternative_config = ""
         else:
             email_configured = bool(settings.EMAIL_HOST and settings.DEFAULT_FROM_EMAIL)
             config_variables = (
                 "EMAIL_HOST, EMAIL_PORT, EMAIL_HOST_USER, EMAIL_HOST_PASSWORD "
                 "y DEFAULT_FROM_EMAIL"
             )
+            alternative_config = (
+                " También puedes usar Resend API con EMAIL_PROVIDER=resend, "
+                "RESEND_API_KEY y DEFAULT_FROM_EMAIL, sin configurar SMTP."
+            )
         if not email_configured:
             mensaje = (
                 "La recuperación por correo aún no está configurada. "
-                f"El administrador debe definir {config_variables} en Render."
+                f"Define {config_variables} en Render o en el archivo .env local."
+                f"{alternative_config}"
             )
             return render(
                 request,
@@ -1112,6 +1124,62 @@ def _solicitud_para_vista(solicitud):
         "productos": productos,
         "total": formato_cop(solicitud.total_referencia),
     }
+
+
+@_session_required(admin_only=True)
+def pedidos_admin(request):
+    solicitudes = (
+        SolicitudPedido.objects.select_related("usuario")
+        .prefetch_related("productos")
+        .all()
+    )
+    return render(
+        request,
+        "usuarios/admin_pedidos.html",
+        {
+            "solicitudes": [
+                {
+                    **_solicitud_para_vista(solicitud),
+                    "usuario_nombre": solicitud.usuario.nombre,
+                    "usuario_correo": solicitud.usuario.correo,
+                }
+                for solicitud in solicitudes
+            ],
+        },
+    )
+
+
+@_session_required(admin_only=True)
+@require_http_methods(["GET", "POST"])
+def detalle_pedido_admin(request, solicitud_id):
+    solicitud = get_object_or_404(
+        SolicitudPedido.objects.select_related("usuario").prefetch_related("productos"),
+        pk=solicitud_id,
+    )
+    form = EstadoSolicitudPedidoForm(
+        request.POST or None,
+        instance=solicitud,
+    )
+    if request.method == "POST" and form.is_valid():
+        solicitud = form.save(commit=False)
+        solicitud.save(update_fields=("estado",))
+        messages.success(
+            request,
+            f"Estado de la solicitud #{solicitud.pk} actualizado.",
+        )
+        return redirect("admin_detalle_pedido", solicitud_id=solicitud.pk)
+    return render(
+        request,
+        "usuarios/admin_detalle_pedido.html",
+        {
+            "solicitud": {
+                **_solicitud_para_vista(solicitud),
+                "usuario_nombre": solicitud.usuario.nombre,
+                "usuario_correo": solicitud.usuario.correo,
+            },
+            "form": form,
+        },
+    )
 
 
 @require_POST
