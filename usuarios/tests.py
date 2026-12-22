@@ -69,6 +69,12 @@ class UsuarioRoutesTest(TestCase):
         self.assertEqual(self.client.get(reverse('editar_mi_perfil')).status_code, 200)
         self.assertEqual(self.client.get(reverse('finalizar_pedido')).status_code, 302)
 
+    def test_favicon_de_marca_se_incluye_en_la_plantilla_base(self):
+        response = self.client.get(reverse('inicio'))
+
+        self.assertContains(response, 'rel="icon" type="image/svg+xml"')
+        self.assertContains(response, 'usuarios/images/favicon.svg')
+
     def test_rutas_privadas_exigen_sesion_y_admin(self):
         self.assertRedirects(self.client.get(reverse('panel_usuario')), reverse('login'))
         self.assertRedirects(self.client.get(reverse('panel_admin')), reverse('login'))
