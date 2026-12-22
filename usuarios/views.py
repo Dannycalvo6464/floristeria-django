@@ -43,6 +43,7 @@ from .forms import (
     CantidadFlorForm,
     ConfirmacionPagoForm,
     DireccionEntregaForm,
+    DireccionPedidoForm,
     DocumentoDIANForm,
     EstadoSolicitudPedidoForm,
     FlorInventarioForm,
@@ -1340,11 +1341,42 @@ def detalle_pedido_admin(request, solicitud_id):
         ),
         pk=solicitud_id,
     )
+    actualizar_direccion = (
+        request.method == "POST"
+        and request.POST.get("accion") == "actualizar_direccion"
+    )
     form = EstadoSolicitudPedidoForm(
-        request.POST or None,
+        None if actualizar_direccion else request.POST or None,
         instance=solicitud,
     )
-    if request.method == "POST" and form.is_valid():
+    direccion_form = DireccionPedidoForm(
+        request.POST if actualizar_direccion else None,
+        initial={"direccion": solicitud.direccion},
+    )
+    if actualizar_direccion and direccion_form.is_valid():
+        with transaction.atomic():
+            solicitud = get_object_or_404(
+                SolicitudPedido.objects.select_for_update(),
+                pk=solicitud_id,
+            )
+            nueva_direccion = direccion_form.cleaned_data["direccion"]
+            if solicitud.direccion == nueva_direccion:
+                messages.info(request, "La dirección del pedido ya coincide.")
+            else:
+                solicitud.direccion = nueva_direccion
+                solicitud.save(update_fields=("direccion",))
+                logger.info(
+                    "Administrator %s updated delivery address for order %s",
+                    request.current_usuario.pk,
+                    solicitud.pk,
+                )
+                messages.success(
+                    request,
+                    f"Dirección del pedido #{solicitud.pk} actualizada. "
+                    "El estado y el pago no se modificaron.",
+                )
+        return redirect("admin_detalle_pedido", solicitud_id=solicitud.pk)
+    if request.method == "POST" and not actualizar_direccion and form.is_valid():
         nuevo_estado = form.cleaned_data["estado"]
         with transaction.atomic():
             solicitud = get_object_or_404(
@@ -1416,6 +1448,7 @@ def detalle_pedido_admin(request, solicitud_id):
                 ),
             },
             "form": form,
+            "direccion_form": direccion_form,
         },
     )
 

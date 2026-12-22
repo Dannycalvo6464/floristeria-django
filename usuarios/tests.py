@@ -1732,6 +1732,64 @@ class DocumentoDIANWorkflowTest(TestCase):
         self.flor.refresh_from_db()
         self.assertEqual(self.flor.cantidad, 8)
 
+    def test_admin_corrige_direccion_sin_modificar_estado_pago_ni_otros_datos(self):
+        self._login(self.client, self.admin)
+        self.solicitud.estado = SolicitudPedido.Estado.DESPACHADO
+        self.solicitud.save(update_fields=('estado',))
+        detail_url = reverse(
+            'admin_detalle_pedido',
+            kwargs={'solicitud_id': self.solicitud.pk},
+        )
+        update_data = {
+            'accion': 'actualizar_direccion',
+            'direccion': 'Cra. 6 Nte. #51N76',
+            'confirmar_actualizacion': 'on',
+        }
+
+        invalid_response = self.client.post(
+            detail_url,
+            {**update_data, 'confirmar_actualizacion': ''},
+        )
+        self.assertEqual(invalid_response.status_code, 200)
+        self.solicitud.refresh_from_db()
+        self.assertEqual(self.solicitud.direccion, 'Calle 5 # 10-20')
+
+        response = self.client.post(detail_url, update_data)
+
+        self.assertRedirects(response, detail_url)
+        self.solicitud.refresh_from_db()
+        self.assertEqual(self.solicitud.direccion, 'Cra. 6 Nte. #51N76')
+        self.assertEqual(self.solicitud.comuna, '19')
+        self.assertEqual(self.solicitud.ciudad, 'Cali')
+        self.assertEqual(self.solicitud.codigo_postal, '760001')
+        self.assertEqual(self.solicitud.estado, SolicitudPedido.Estado.DESPACHADO)
+        self.assertIsNone(self.solicitud.pago_confirmado_en)
+
+        with override_settings(GOOGLE_MAPS_ORIGIN='Cali, Valle del Cauca, Colombia'):
+            route_response = self.client.get(
+                reverse('ruta_entrega', kwargs={'solicitud_id': self.solicitud.pk})
+            )
+        self.assertEqual(route_response.status_code, 200)
+        self.assertIn('Cra.+6+Nte.+%2351N76', route_response.json()['directions_url'])
+
+    def test_cliente_no_puede_corregir_direccion_del_pedido(self):
+        self._login(self.client, self.cliente)
+        response = self.client.post(
+            reverse(
+                'admin_detalle_pedido',
+                kwargs={'solicitud_id': self.solicitud.pk},
+            ),
+            {
+                'accion': 'actualizar_direccion',
+                'direccion': 'Cra. 6 Nte. #51N76',
+                'confirmar_actualizacion': 'on',
+            },
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.solicitud.refresh_from_db()
+        self.assertEqual(self.solicitud.direccion, 'Calle 5 # 10-20')
+
     def test_pago_no_se_confirma_si_el_inventario_no_alcanza(self):
         self._login(self.client, self.admin)
         self.flor.cantidad = 1

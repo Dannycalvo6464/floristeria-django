@@ -232,6 +232,27 @@ class EstadoSolicitudPedidoForm(forms.ModelForm):
         ]
 
 
+class DireccionPedidoForm(forms.Form):
+    direccion = forms.CharField(
+        label='Dirección de entrega',
+        max_length=200,
+        widget=forms.TextInput(
+            attrs={
+                'autocomplete': 'street-address',
+                'placeholder': 'Calle, carrera, número y barrio',
+            }
+        ),
+        error_messages={'required': 'Ingresa la dirección correcta.'},
+    )
+    confirmar_actualizacion = forms.BooleanField(
+        label='Confirmo que esta es la dirección correcta para el pedido.',
+        required=True,
+        error_messages={
+            'required': 'Confirma la dirección antes de actualizar el pedido.',
+        },
+    )
+
+
 class ConfirmacionPagoForm(forms.Form):
     confirmo_pago = forms.BooleanField(
         label='Confirmo que verifiqué la recepción efectiva del pago.',
