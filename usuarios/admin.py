@@ -56,6 +56,10 @@ class SolicitudPedidoAdmin(admin.ModelAdmin):
         'detalles_domicilio',
         'datos_autorizados',
         'total_referencia',
+        'estado',
+        'pago_confirmado_en',
+        'pago_confirmado_por',
+        'inventario_descontado',
         'creado_en',
     )
     inlines = [DetalleSolicitudPedidoInline]

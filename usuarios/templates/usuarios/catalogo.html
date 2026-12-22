@@ -3,70 +3,120 @@
 {% block title %}Catálogo | Flores Cali{% endblock %}
 
 {% block content %}
-    <span class="eyebrow">Flores Cali</span>
-    <h1 class="page-heading">Ramos y arreglos florales</h1>
-    <p class="page-intro">Explora nuestras combinaciones de rosas, lirios, hortensias y otras flores.</p>
-
-    <form class="filter-bar" method="get" action="{% url 'catalogo' %}" data-live-catalog-search>
-        <div class="form-field">
-            <label for="q">Nombre del arreglo</label>
-            <input id="q" name="q" type="search" value="{{ consulta }}" maxlength="100" placeholder="Ej. Rosas y lirios" autocomplete="off">
+    <section class="catalog-intro" aria-labelledby="catalog-title">
+        <nav class="catalog-breadcrumb" aria-label="Ruta de navegación">
+            <a href="{% url 'inicio' %}">Inicio</a>
+            <span aria-hidden="true">›</span>
+            <span aria-current="page">Catálogo</span>
+        </nav>
+        <div>
+            <span class="eyebrow">Selección floral Flores Cali</span>
+            <h1 class="page-heading" id="catalog-title">Ramos y arreglos florales</h1>
+            <p class="page-intro">Encuentra un detalle para cada momento. Consulta el precio, las características y la disponibilidad de cada arreglo.</p>
         </div>
-        <div class="form-field">
-            <label for="categoria">Tipo de arreglo</label>
-            <select id="categoria" name="categoria">
-                <option value="">Todos los tipos</option>
-                {% for categoria in categorias %}
-                    <option value="{{ categoria }}" {% if categoria == categoria_seleccionada %}selected{% endif %}>{{ categoria }}</option>
-                {% endfor %}
-            </select>
-        </div>
-        <button class="btn" type="submit">Buscar</button>
-    </form>
+    </section>
 
-    <p class="catalog-search-status" data-search-status role="status" aria-live="polite">
-        {% if mensaje_busqueda %}{{ mensaje_busqueda }}{% else %}{{ resultados_count }} resultado{{ resultados_count|pluralize }}{% endif %}
-    </p>
-
-    <div class="product-grid" data-product-grid>
-        {% for producto in todos_productos %}
-            <article class="product-card" data-product-card data-name="{{ producto.nombre }}" data-category="{{ producto.categoria }}"{% if producto.slug not in productos_visibles %} hidden{% endif %}>
-                <a href="{% url 'detalle_producto' producto.slug %}">
-                    <img src="{{ producto.imagen }}" alt="{{ producto.alt }}" loading="lazy">
-                </a>
-                {% if producto.imagen_credito and producto.imagen_fuente %}
-                    <p class="image-credit"><a href="{{ producto.imagen_fuente }}" target="_blank" rel="noopener noreferrer">Foto: {{ producto.imagen_credito }}</a></p>
-                {% endif %}
-                <div class="product-body">
-                    <span class="product-category">{{ producto.categoria }}</span>
-                    <h2 class="product-title"><a href="{% url 'detalle_producto' producto.slug %}">{{ producto.nombre }}</a></h2>
-                    <p class="product-description">{{ producto.descripcion }}</p>
-                    <p class="product-price">{{ producto.precio_formateado }}</p>
-                    <span class="price-note">Precio de referencia</span>
-                    {% if producto.inventario_gestionado %}
-                        <span class="product-stock{% if producto.stock == 0 %} empty{% elif producto.stock <= 5 %} low{% endif %}">{{ producto.disponibilidad }}</span>
-                    {% else %}
-                        <span class="price-note">Existencia por confirmar</span>
-                    {% endif %}
-                    <div class="product-actions">
-                        <a class="btn btn-secondary btn-small" href="{% url 'detalle_producto' producto.slug %}">Ver detalles</a>
-                        {% if not producto.inventario_gestionado or producto.stock > 0 %}
-                            <form method="post" action="{% url 'agregar_al_carrito' producto.slug %}" data-cart-form>
-                                {% csrf_token %}
-                                <input type="hidden" name="cantidad" value="1">
-                                <button class="btn btn-small" type="submit">Agregar al carrito</button>
-                            </form>
-                        {% else %}
-                            <button class="btn btn-small" type="button" disabled>Agotada</button>
-                        {% endif %}
-                    </div>
+    <div class="catalog-layout">
+        <aside class="catalog-sidebar panel" aria-labelledby="catalog-filters-title">
+            <div class="catalog-sidebar-heading">
+                <span class="catalog-sidebar-icon" aria-hidden="true">☷</span>
+                <div>
+                    <h2 id="catalog-filters-title">Encuentra tu arreglo</h2>
+                    <p>Filtra por nombre o tipo de flor.</p>
                 </div>
-            </article>
-        {% endfor %}
-        <div class="panel catalog-no-results" data-empty-results role="status"{% if resultados_count %} hidden{% endif %}>
-            <h2>No encontramos resultados</h2>
-            <p>Prueba con otro nombre o cambia el tipo de flor seleccionado.</p>
-        </div>
+            </div>
+            <form class="catalog-filter-form" method="get" action="{% url 'catalogo' %}" data-live-catalog-search>
+                <div class="form-field">
+                    <label for="catalog-q">Nombre del arreglo</label>
+                    <input id="catalog-q" name="q" type="search" value="{{ consulta }}" maxlength="100"
+                           placeholder="Ej. Rosas y lirios" autocomplete="off">
+                </div>
+                <div class="form-field">
+                    <label for="catalog-category">Tipo de arreglo</label>
+                    <select id="catalog-category" name="categoria">
+                        <option value="">Todos los tipos</option>
+                        {% for categoria in categorias %}
+                            <option value="{{ categoria }}" {% if categoria == categoria_seleccionada %}selected{% endif %}>{{ categoria }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <button class="btn" type="submit">Aplicar filtros</button>
+            </form>
+
+            <nav class="catalog-category-list" aria-label="Categorías del catálogo">
+                <h3>Explorar categorías</h3>
+                <a class="catalog-category-link{% if not categoria_seleccionada %} is-selected{% endif %}"
+                   href="{% url 'catalogo' %}{% if consulta %}?q={{ consulta|urlencode }}{% endif %}"
+                   {% if not categoria_seleccionada %}aria-current="page"{% endif %}>
+                    <span>Todos los arreglos</span>
+                    <span aria-hidden="true">→</span>
+                </a>
+                {% for categoria in categorias %}
+                    <a class="catalog-category-link{% if categoria == categoria_seleccionada %} is-selected{% endif %}"
+                       href="{% url 'catalogo' %}?{% if consulta %}q={{ consulta|urlencode }}&amp;{% endif %}categoria={{ categoria|urlencode }}"
+                       {% if categoria == categoria_seleccionada %}aria-current="page"{% endif %}>
+                        <span>{{ categoria }}</span>
+                        <span aria-hidden="true">→</span>
+                    </a>
+                {% endfor %}
+            </nav>
+        </aside>
+
+        <section class="catalog-results" aria-labelledby="catalog-results-title">
+            <div class="catalog-results-heading">
+                <div>
+                    <span class="eyebrow">Catálogo</span>
+                    <h2 id="catalog-results-title">Arreglos disponibles</h2>
+                </div>
+                {% if consulta or categoria_seleccionada %}
+                    <a class="catalog-clear-link" href="{% url 'catalogo' %}">Limpiar filtros</a>
+                {% endif %}
+            </div>
+            <p class="catalog-search-status" data-search-status role="status" aria-live="polite">
+                {% if mensaje_busqueda %}{{ mensaje_busqueda }}{% else %}{{ resultados_count }} resultado{{ resultados_count|pluralize }}{% endif %}
+            </p>
+
+            <div class="product-grid" id="product-grid" data-product-grid>
+                {% for producto in todos_productos %}
+                    <article class="product-card" data-product-card data-name="{{ producto.nombre }}" data-category="{{ producto.categoria }}"{% if producto.slug not in productos_visibles %} hidden{% endif %}>
+                        <a href="{% url 'detalle_producto' producto.slug %}">
+                            <img src="{{ producto.imagen }}" alt="{{ producto.alt }}" loading="lazy">
+                        </a>
+                        {% if producto.imagen_credito and producto.imagen_fuente %}
+                            <p class="image-credit"><a href="{{ producto.imagen_fuente }}" target="_blank" rel="noopener noreferrer">Foto: {{ producto.imagen_credito }}</a></p>
+                        {% endif %}
+                        <div class="product-body">
+                            <span class="product-category">{{ producto.categoria }}</span>
+                            <h2 class="product-title"><a href="{% url 'detalle_producto' producto.slug %}">{{ producto.nombre }}</a></h2>
+                            <p class="product-description">{{ producto.descripcion }}</p>
+                            <p class="product-price">{{ producto.precio_formateado }}</p>
+                            <span class="price-note">Precio de referencia</span>
+                            {% if producto.inventario_gestionado %}
+                                <span class="product-stock{% if producto.stock == 0 %} empty{% elif producto.stock <= 5 %} low{% endif %}">{{ producto.disponibilidad }}</span>
+                            {% else %}
+                                <span class="price-note">Existencia por confirmar</span>
+                            {% endif %}
+                            <div class="product-actions">
+                                <a class="btn btn-secondary btn-small" href="{% url 'detalle_producto' producto.slug %}">Ver detalles</a>
+                                {% if not producto.inventario_gestionado or producto.stock > 0 %}
+                                    <form method="post" action="{% url 'agregar_al_carrito' producto.slug %}" data-cart-form>
+                                        {% csrf_token %}
+                                        <input type="hidden" name="cantidad" value="1">
+                                        <button class="btn btn-small" type="submit">Agregar al carrito</button>
+                                    </form>
+                                {% else %}
+                                    <button class="btn btn-small" type="button" disabled>Agotada</button>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </article>
+                {% endfor %}
+                <div class="panel catalog-no-results" data-empty-results role="status"{% if resultados_count %} hidden{% endif %}>
+                    <h2>No encontramos resultados</h2>
+                    <p>Prueba con otro nombre o cambia el tipo de flor seleccionado.</p>
+                </div>
+            </div>
+        </section>
     </div>
 
     <section class="section" aria-labelledby="recommendations-title">

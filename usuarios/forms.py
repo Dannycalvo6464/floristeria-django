@@ -6,7 +6,12 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.core.validators import RegexValidator
 
-from .models import DocumentoDIAN, Flor, SolicitudPedido
+from .models import (
+    TRANSICIONES_ESTADO_SOLICITUD,
+    DocumentoDIAN,
+    Flor,
+    SolicitudPedido,
+)
 
 
 class PrecioPesosColombianosField(forms.IntegerField):
@@ -213,6 +218,29 @@ class EstadoSolicitudPedidoForm(forms.ModelForm):
         fields = ('estado',)
         labels = {'estado': 'Estado del pedido'}
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        estado_actual = self.instance.estado
+        etiquetas = dict(SolicitudPedido.Estado.choices)
+        estados_disponibles = (
+            estado_actual,
+            *TRANSICIONES_ESTADO_SOLICITUD.get(estado_actual, ()),
+        )
+        self.fields['estado'].choices = [
+            (estado, etiquetas[estado])
+            for estado in estados_disponibles
+        ]
+
+
+class ConfirmacionPagoForm(forms.Form):
+    confirmo_pago = forms.BooleanField(
+        label='Confirmo que verifiqué la recepción efectiva del pago.',
+        required=True,
+        error_messages={
+            'required': 'Confirma que verificaste la recepción efectiva del pago.',
+        },
+    )
+
 
 class DocumentoDIANForm(forms.ModelForm):
     confirmo_validacion = forms.BooleanField(
@@ -268,11 +296,21 @@ class DireccionEntregaForm(forms.Form):
         ),
         error_messages={'required': 'Ingresa el código postal.'},
     )
-    ciudad = forms.CharField(
-        label='Ciudad',
-        max_length=100,
-        widget=forms.TextInput(attrs={'autocomplete': 'address-level2'}),
-        error_messages={'required': 'Ingresa la ciudad.'},
+    ciudades_cobertura = (
+        ('Cali', 'Cali'),
+        ('Yumbo', 'Yumbo'),
+        ('Jamundí', 'Jamundí'),
+        ('Palmira', 'Palmira'),
+    )
+    ciudad = forms.ChoiceField(
+        label='Ciudad o municipio de entrega',
+        choices=ciudades_cobertura,
+        error_messages={
+            'required': 'Selecciona la ciudad o municipio de entrega.',
+            'invalid_choice': (
+                'Por ahora solo tenemos cobertura en Cali, Yumbo, Jamundí y Palmira.'
+            ),
+        },
     )
     comuna = forms.CharField(
         label='Comuna',
@@ -297,9 +335,16 @@ class DireccionEntregaForm(forms.Form):
         ),
     )
     acepta_uso_datos = forms.BooleanField(
-        label='Autorizo guardar estos datos para gestionar esta solicitud de pedido.',
+        label=(
+            'Autorizo usar estos datos para gestionar y entregar el pedido, '
+            'incluido compartir la dirección, comuna, ciudad y código postal con '
+            'Google Maps para calcular y mostrar la ruta estimada.'
+        ),
         required=True,
         error_messages={
-            'required': 'Debes autorizar el uso de los datos para enviar la solicitud.'
+            'required': (
+                'Debes autorizar el uso de los datos y el cálculo de la ruta '
+                'para enviar la solicitud.'
+            )
         },
     )

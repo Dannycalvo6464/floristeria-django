@@ -1,0 +1,21 @@
+<section class="panel order-route" aria-labelledby="order-route-title">
+    <div>
+        <span class="eyebrow">Seguimiento de entrega</span>
+        <h2 id="order-route-title">Ruta estimada</h2>
+        <span class="order-route-badge">Trayecto aproximado · Sin GPS en vivo</span>
+        <p>Esta ruta se calcula desde el origen de despacho hasta tu dirección. No representa la ubicación en vivo del mensajero.</p>
+    </div>
+    {% if google_maps_browser_api_key %}
+        <p class="order-route-status" id="route-status-{{ solicitud.id }}" role="status" aria-live="polite">Cargando ruta estimada…</p>
+        <div
+            class="order-route-map"
+            id="route-map-{{ solicitud.id }}"
+            data-route-url="{% url 'ruta_entrega' solicitud.id %}"
+            data-map-key="{{ google_maps_browser_api_key }}"
+            role="region"
+            aria-label="Mapa de ruta estimada del pedido {{ solicitud.id }}"
+        ></div>
+    {% else %}
+        <p class="order-route-error" role="status">El mapa no está disponible: falta configurar la clave de Google Maps para el navegador.</p>
+    {% endif %}
+</section>

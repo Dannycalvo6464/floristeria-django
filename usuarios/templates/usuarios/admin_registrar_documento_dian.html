@@ -6,7 +6,7 @@
     <p><a class="text-link" href="{% url 'admin_detalle_pedido' solicitud.id %}">← Volver a solicitud #{{ solicitud.id }}</a></p>
     <span class="eyebrow">Administración · Solicitud #{{ solicitud.id }}</span>
     <h1 class="page-heading">Registrar documento DIAN</h1>
-    <p class="page-intro">Usa este formulario solo después de emitir el documento en el sistema de facturación de la DIAN y confirmar que fue validado. Esta web únicamente guarda el número y el código para consultarlo; no crea ni valida facturas.</p>
+    <p class="page-intro">Para una factura, confirma primero el pago recibido. Luego emítela en el <a class="text-link" href="https://catalogo-vpfe.dian.gov.co/User/Login" target="_blank" rel="noopener noreferrer">software gratuito de la DIAN</a>, confirma su validación y registra aquí los datos del documento. Esta web no crea ni valida facturas.</p>
 
     <section class="panel order-receipt-section">
         <h2>Solicitud de {{ solicitud.usuario_nombre }}</h2>

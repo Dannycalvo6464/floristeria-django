@@ -16,6 +16,7 @@
                         </div>
                         <span class="order-status-badge">{{ solicitud.estado }}</span>
                     </div>
+                        {% include "usuarios/fragmentos_seguimiento_pedido.html" with solicitud=solicitud compacto=True %}
                     <ul class="checkout-product-list">
                         {% for producto in solicitud.productos %}
                             <li>

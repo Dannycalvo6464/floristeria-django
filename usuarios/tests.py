@@ -4,7 +4,7 @@ from io import StringIO
 from decimal import Decimal
 from types import SimpleNamespace
 from urllib.error import HTTPError
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from django.contrib.auth.hashers import check_password, identify_hasher
 from django.core import mail
@@ -14,6 +14,7 @@ from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
 from usuarios.catalog import PRODUCTOS_FLORES_CALI
+from usuarios.maps import GoogleMapsError, compute_route
 from usuarios.models import (
     DetalleSolicitudPedido,
     DocumentoDIAN,
@@ -301,6 +302,7 @@ class UsuarioRoutesTest(TestCase):
         self.assertContains(checkout_response, 'Código postal')
         self.assertContains(checkout_response, 'Comuna')
         self.assertContains(checkout_response, 'Detalles adicionales (opcional)')
+        self.assertContains(checkout_response, 'compartir la dirección, comuna, ciudad y código postal con Google Maps')
         self.assertContains(checkout_response, 'Unidad, torre, casa')
 
         response = self.client.post(
@@ -359,10 +361,30 @@ class UsuarioRoutesTest(TestCase):
         self.assertContains(response, 'código postal colombiano de 6 dígitos')
         self.assertEqual(
             response.context['form'].errors['acepta_uso_datos'],
-            ['Debes autorizar el uso de los datos para enviar la solicitud.'],
+            [
+                'Debes autorizar el uso de los datos y el cálculo de la ruta '
+                'para enviar la solicitud.'
+            ],
         )
         self.assertEqual(SolicitudPedido.objects.count(), 0)
         self.assertEqual(self.client.session['carrito'], {'rosa-roja': 2})
+
+    def test_checkout_rechaza_una_ciudad_fuera_de_cobertura(self):
+        self._login_como()
+        self.client.post(
+            reverse('agregar_al_carrito', kwargs={'slug': 'rosa-roja'}),
+            {'cantidad': '1'},
+        )
+
+        response = self.client.post(
+            reverse('finalizar_pedido'),
+            self._datos_entrega(ciudad='Bogotá'),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'solo tenemos cobertura en Cali, Yumbo, Jamundí y Palmira')
+        self.assertEqual(SolicitudPedido.objects.count(), 0)
+        self.assertEqual(self.client.session['carrito'], {'rosa-roja': 1})
 
     def test_usuario_no_puede_ver_solicitud_de_otra_cuenta(self):
         propietario = self._login_como()
@@ -743,6 +765,19 @@ class UsuarioRoutesTest(TestCase):
         self.assertNotContains(response, 'datos de demostración existentes en el catálogo')
         self.assertNotContains(response, 'Catálogo demostrativo.')
 
+    def test_navegacion_de_empresa_y_contacto_permanece_en_el_sitio(self):
+        response = self.client.get(reverse('inicio'))
+
+        self.assertContains(response, 'Entregas en Cali, Yumbo, Jamundí y Palmira')
+        self.assertContains(response, 'tel:+573134068215')
+        self.assertContains(response, 'href="/#nosotros"')
+        self.assertContains(response, 'href="/#contacto"')
+        self.assertContains(response, 'id="nosotros"')
+        self.assertContains(response, 'id="contacto"')
+        self.assertContains(response, 'Lunes a sábado')
+        self.assertNotContains(response, 'https://www.florescali.com/contents/acercaempresa')
+        self.assertNotContains(response, 'https://www.florescali.com/contents/contact')
+
     def test_inicio_enlaza_a_categorias_del_catalogo(self):
         Flor.objects.create(
             nombre='Rosa de prueba',
@@ -771,6 +806,17 @@ class UsuarioRoutesTest(TestCase):
             response,
             '/static/usuarios/images/florescali/1022.webp',
         )
+
+    def test_catalogo_integra_busqueda_global_y_filtros_visibles(self):
+        response = self.client.get(reverse('catalogo'), {'q': 'Ros'})
+
+        self.assertContains(response, 'Buscar por nombre de arreglo')
+        self.assertContains(response, 'name="q"')
+        self.assertContains(response, 'value="Ros"')
+        self.assertContains(response, 'aria-label="Categorías del catálogo"')
+        self.assertContains(response, 'Explorar categorías')
+        self.assertContains(response, 'Arreglos disponibles')
+        self.assertEqual(response.context['resultados_count'], 7)
 
     def test_inicio_refleja_precio_stock_e_imagen_del_inventario(self):
         flor = Flor.objects.get(slug='bouquet-hortensias-lirios')
@@ -1572,9 +1618,21 @@ class InventarioRoutesTest(TestCase):
         solicitud.refresh_from_db()
         self.assertEqual(solicitud.estado, SolicitudPedido.Estado.CONTACTADO)
 
-
 class DocumentoDIANWorkflowTest(TestCase):
     def setUp(self):
+        self.flor, _ = Flor.objects.get_or_create(
+            slug='rosa-roja',
+            defaults={
+                'nombre': 'Rosa Roja',
+                'categoria': 'Rosas',
+                'descripcion': 'Rosa roja de prueba.',
+                'precio': Decimal('12000.00'),
+                'cantidad': 10,
+            },
+        )
+        self.flor.cantidad = 10
+        self.flor.activo = True
+        self.flor.save(update_fields=('cantidad', 'activo', 'actualizado_en'))
         self.admin = Usuario.objects.create(
             nombre='Admin',
             correo='admin@flores.com',
@@ -1610,6 +1668,173 @@ class DocumentoDIANWorkflowTest(TestCase):
         session['usuario_id'] = usuario.pk
         session.save()
 
+    def test_admin_confirma_pago_manualmente_y_la_confirmacion_es_idempotente(self):
+        self._login(self.client, self.admin)
+        url = reverse(
+            'confirmar_pago_pedido',
+            kwargs={'solicitud_id': self.solicitud.pk},
+        )
+
+        response = self.client.post(url)
+        self.assertRedirects(
+            response,
+            reverse(
+                'admin_detalle_pedido',
+                kwargs={'solicitud_id': self.solicitud.pk},
+            ),
+        )
+        self.solicitud.refresh_from_db()
+        self.assertIsNone(self.solicitud.pago_confirmado_en)
+
+        response = self.client.post(url, {'confirmo_pago': 'on'})
+
+        self.assertRedirects(
+            response,
+            reverse(
+                'admin_detalle_pedido',
+                kwargs={'solicitud_id': self.solicitud.pk},
+            ),
+        )
+        self.solicitud.refresh_from_db()
+        fecha_confirmacion = self.solicitud.pago_confirmado_en
+        self.assertIsNotNone(fecha_confirmacion)
+        self.assertEqual(self.solicitud.pago_confirmado_por, self.admin)
+        self.assertTrue(self.solicitud.inventario_descontado)
+        self.flor.refresh_from_db()
+        self.assertEqual(self.flor.cantidad, 8)
+
+        self.client.post(url, {'confirmo_pago': 'on'})
+        self.solicitud.refresh_from_db()
+        self.assertEqual(self.solicitud.pago_confirmado_en, fecha_confirmacion)
+        self.flor.refresh_from_db()
+        self.assertEqual(self.flor.cantidad, 8)
+
+    def test_pago_no_se_confirma_si_el_inventario_no_alcanza(self):
+        self._login(self.client, self.admin)
+        self.flor.cantidad = 1
+        self.flor.save(update_fields=('cantidad', 'actualizado_en'))
+        url = reverse(
+            'confirmar_pago_pedido',
+            kwargs={'solicitud_id': self.solicitud.pk},
+        )
+
+        response = self.client.post(url, {'confirmo_pago': 'on'}, follow=True)
+
+        self.solicitud.refresh_from_db()
+        self.flor.refresh_from_db()
+        self.assertIsNone(self.solicitud.pago_confirmado_en)
+        self.assertFalse(self.solicitud.inventario_descontado)
+        self.assertEqual(self.flor.cantidad, 1)
+        self.assertContains(response, 'No se confirmó el pago ni se descontó el inventario')
+
+    def test_cancelar_antes_del_despacho_repone_el_inventario(self):
+        self._login(self.client, self.admin)
+        self.solicitud.estado = SolicitudPedido.Estado.CONTACTADO
+        self.solicitud.save(update_fields=('estado',))
+        self.client.post(
+            reverse(
+                'confirmar_pago_pedido',
+                kwargs={'solicitud_id': self.solicitud.pk},
+            ),
+            {'confirmo_pago': 'on'},
+        )
+        self.flor.refresh_from_db()
+        self.assertEqual(self.flor.cantidad, 8)
+
+        response = self.client.post(
+            reverse(
+                'admin_detalle_pedido',
+                kwargs={'solicitud_id': self.solicitud.pk},
+            ),
+            {'estado': SolicitudPedido.Estado.CANCELADO},
+            follow=True,
+        )
+
+        self.solicitud.refresh_from_db()
+        self.flor.refresh_from_db()
+        self.assertEqual(self.solicitud.estado, SolicitudPedido.Estado.CANCELADO)
+        self.assertFalse(self.solicitud.inventario_descontado)
+        self.assertEqual(self.flor.cantidad, 10)
+        self.assertContains(response, 'gestiona el reembolso por fuera del sitio')
+
+    def test_no_se_puede_despachar_sin_pago_confirmado(self):
+        self._login(self.client, self.admin)
+        self.solicitud.estado = SolicitudPedido.Estado.CONTACTADO
+        self.solicitud.save(update_fields=('estado',))
+
+        response = self.client.post(
+            reverse(
+                'admin_detalle_pedido',
+                kwargs={'solicitud_id': self.solicitud.pk},
+            ),
+            {'estado': SolicitudPedido.Estado.DESPACHADO},
+            follow=True,
+        )
+
+        self.solicitud.refresh_from_db()
+        self.assertEqual(self.solicitud.estado, SolicitudPedido.Estado.CONTACTADO)
+        self.assertContains(response, 'Confirma el pago recibido antes de despachar')
+
+    @override_settings(
+        GOOGLE_MAPS_ORIGIN='Floristería, Cali, Colombia',
+        GOOGLE_MAPS_ROUTES_API_KEY='server-test-key',
+        GOOGLE_MAPS_BROWSER_API_KEY='browser-test-key',
+    )
+    @patch('usuarios.views.compute_route')
+    def test_cliente_consulta_ruta_solo_despues_del_despacho(self, compute_route_mock):
+        self._login(self.client, self.cliente)
+        self.solicitud.detalles_domicilio = 'Torre privada 502'
+        self.solicitud.save(update_fields=('detalles_domicilio',))
+        url = reverse('ruta_entrega', kwargs={'solicitud_id': self.solicitud.pk})
+
+        unavailable = self.client.get(url)
+
+        self.assertEqual(unavailable.status_code, 409)
+        compute_route_mock.assert_not_called()
+        self.solicitud.estado = SolicitudPedido.Estado.DESPACHADO
+        self.solicitud.save(update_fields=('estado',))
+        page = self.client.get(
+            reverse(
+                'confirmacion_pedido',
+                kwargs={'solicitud_id': self.solicitud.pk},
+            )
+        )
+        self.assertContains(page, 'data-map-key="browser-test-key"')
+        self.assertContains(page, 'No representa la ubicación en vivo')
+        compute_route_mock.return_value = {
+            'encoded_polyline': 'abc',
+            'distance_meters': 12000,
+            'duration_seconds': 1800,
+        }
+
+        response = self.client.get(url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['distance_meters'], 12000)
+        compute_route_mock.assert_called_once()
+        origin, destination, key = compute_route_mock.call_args.args
+        self.assertEqual(origin, 'Floristería, Cali, Colombia')
+        self.assertEqual(key, 'server-test-key')
+        self.assertIn('Calle 5 # 10-20', destination)
+        self.assertNotIn('Torre privada 502', destination)
+
+    def test_cliente_no_consulta_ruta_de_otro_usuario(self):
+        otro_cliente = Usuario.objects.create(
+            nombre='Otro cliente',
+            correo='otro-cliente@flores.com',
+            contrasena='legacy',
+            tipo='Usuario',
+        )
+        self._login(self.client, otro_cliente)
+        self.solicitud.estado = SolicitudPedido.Estado.DESPACHADO
+        self.solicitud.save(update_fields=('estado',))
+
+        response = self.client.get(
+            reverse('ruta_entrega', kwargs={'solicitud_id': self.solicitud.pk})
+        )
+
+        self.assertEqual(response.status_code, 403)
+
     def _datos_documento(self, **overrides):
         return {
             'tipo': DocumentoDIAN.Tipo.FACTURA,
@@ -1640,6 +1865,23 @@ class DocumentoDIANWorkflowTest(TestCase):
         )
         self.assertFalse(DocumentoDIAN.objects.exists())
 
+        blocked_response = self.client.post(url, self._datos_documento())
+        self.assertRedirects(
+            blocked_response,
+            reverse(
+                'admin_detalle_pedido',
+                kwargs={'solicitud_id': self.solicitud.pk},
+            ),
+        )
+        self.assertFalse(DocumentoDIAN.objects.exists())
+
+        self.client.post(
+            reverse(
+                'confirmar_pago_pedido',
+                kwargs={'solicitud_id': self.solicitud.pk},
+            ),
+            {'confirmo_pago': 'on'},
+        )
         response = self.client.post(url, self._datos_documento())
 
         self.assertRedirects(
@@ -1670,6 +1912,13 @@ class DocumentoDIANWorkflowTest(TestCase):
 
     def test_documento_validado_no_se_puede_registrar_dos_veces(self):
         self._login(self.client, self.admin)
+        self.client.post(
+            reverse(
+                'confirmar_pago_pedido',
+                kwargs={'solicitud_id': self.solicitud.pk},
+            ),
+            {'confirmo_pago': 'on'},
+        )
         url = reverse(
             'registrar_documento_dian',
             kwargs={'solicitud_id': self.solicitud.pk},
@@ -1697,6 +1946,92 @@ class DocumentoDIANWorkflowTest(TestCase):
             403,
         )
         self.assertFalse(DocumentoDIAN.objects.exists())
+
+    def test_solo_un_administrador_puede_confirmar_pago(self):
+        url = reverse(
+            'confirmar_pago_pedido',
+            kwargs={'solicitud_id': self.solicitud.pk},
+        )
+        self.assertRedirects(self.client.post(url), reverse('login'))
+
+        client = Client()
+        self._login(client, self.cliente)
+        self.assertEqual(client.post(url).status_code, 403)
+        self.solicitud.refresh_from_db()
+        self.assertIsNone(self.solicitud.pago_confirmado_en)
+
+
+class GoogleMapsServiceTest(TestCase):
+    @patch('usuarios.maps.urlopen')
+    def test_compute_route_envia_direccion_y_parsea_respuesta(self, urlopen_mock):
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = json.dumps(
+            {
+                'routes': [
+                    {
+                        'distanceMeters': 1234,
+                        'duration': '61.5s',
+                        'polyline': {'encodedPolyline': 'encoded-route'},
+                    }
+                ]
+            }
+        ).encode()
+        urlopen_mock.return_value = response
+
+        route = compute_route('Origen real', 'Dirección destino', 'demo+key')
+
+        self.assertEqual(
+            route,
+            {
+                'encoded_polyline': 'encoded-route',
+                'distance_meters': 1234,
+                'duration_seconds': 62,
+            },
+        )
+        request = urlopen_mock.call_args.args[0]
+        self.assertEqual(request.get_method(), 'POST')
+        self.assertEqual(request.get_header('X-goog-api-key'), 'demo+key')
+        self.assertNotIn('demo+key', request.full_url)
+        self.assertEqual(
+            json.loads(request.data)['destination']['address'],
+            'Dirección destino',
+        )
+
+    @patch('usuarios.maps.urlopen')
+    def test_compute_route_reporta_respuestas_sin_rutas(self, urlopen_mock):
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = json.dumps({'routes': []}).encode()
+        urlopen_mock.return_value = response
+
+        with self.assertRaisesMessage(GoogleMapsError, 'no encontró una ruta'):
+            compute_route('Origen', 'Destino', 'key')
+
+    @patch('usuarios.maps.urlopen')
+    def test_compute_route_rechaza_una_estructura_de_ruta_invalida(self, urlopen_mock):
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = json.dumps({'routes': [None]}).encode()
+        urlopen_mock.return_value = response
+
+        with self.assertRaisesMessage(GoogleMapsError, 'datos incompletos'):
+            compute_route('Origen', 'Destino', 'key')
+
+    @patch('usuarios.maps.urlopen')
+    def test_compute_route_muestra_error_http_sin_exponer_la_clave(self, urlopen_mock):
+        urlopen_mock.side_effect = HTTPError(
+            'https://maps.example',
+            403,
+            'Forbidden',
+            {},
+            None,
+        )
+
+        with self.assertRaisesMessage(GoogleMapsError, 'HTTP 403'):
+            compute_route('Origen', 'Destino', 'private-key')
+
+        self.assertNotIn('private-key', str(urlopen_mock.side_effect))
 
 
 class CreateAdminCommandTest(TestCase):

@@ -23,6 +23,9 @@ class SolicitudPedido(models.Model):
     class Estado(models.TextChoices):
         PENDIENTE = 'pendiente', 'Pendiente de revisión'
         CONTACTADO = 'contactado', 'En gestión'
+        DESPACHADO = 'despachado', 'Despachado'
+        ENTREGADO = 'entregado', 'Entregado'
+        CANCELADO = 'cancelado', 'Cancelado'
         CERRADO = 'cerrado', 'Cerrado'
 
     usuario = models.ForeignKey(
@@ -44,6 +47,15 @@ class SolicitudPedido(models.Model):
         choices=Estado.choices,
         default=Estado.PENDIENTE,
     )
+    pago_confirmado_en = models.DateTimeField(null=True, blank=True)
+    pago_confirmado_por = models.ForeignKey(
+        Usuario,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='pagos_solicitudes_confirmados',
+    )
+    inventario_descontado = models.BooleanField(default=False)
     creado_en = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -52,6 +64,24 @@ class SolicitudPedido(models.Model):
 
     def __str__(self):
         return f'Solicitud #{self.pk} · {self.usuario.nombre}'
+
+
+TRANSICIONES_ESTADO_SOLICITUD = {
+    SolicitudPedido.Estado.PENDIENTE: (
+        SolicitudPedido.Estado.CONTACTADO,
+        SolicitudPedido.Estado.CANCELADO,
+    ),
+    SolicitudPedido.Estado.CONTACTADO: (
+        SolicitudPedido.Estado.DESPACHADO,
+        SolicitudPedido.Estado.CANCELADO,
+    ),
+    SolicitudPedido.Estado.DESPACHADO: (
+        SolicitudPedido.Estado.ENTREGADO,
+    ),
+    SolicitudPedido.Estado.ENTREGADO: (),
+    SolicitudPedido.Estado.CANCELADO: (),
+    SolicitudPedido.Estado.CERRADO: (),
+}
 
 
 class DetalleSolicitudPedido(models.Model):

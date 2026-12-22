@@ -20,6 +20,7 @@ from django.http import Http404, HttpResponse, HttpResponseForbidden, JsonRespon
 from django.shortcuts import get_object_or_404, render, redirect
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST
+from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
 from django.utils.html import format_html
 from django.db.models import Q, Sum
@@ -40,6 +41,7 @@ from .catalog import (
 from .context_processors import get_cart_quantity
 from .forms import (
     CantidadFlorForm,
+    ConfirmacionPagoForm,
     DireccionEntregaForm,
     DocumentoDIANForm,
     EstadoSolicitudPedidoForm,
@@ -47,7 +49,9 @@ from .forms import (
     InventarioStockForm,
     PerfilUsuarioForm,
 )
+from .maps import GoogleMapsError, compute_route
 from .models import (
+    TRANSICIONES_ESTADO_SOLICITUD,
     DetalleSolicitudPedido,
     DocumentoDIAN,
     Flor,
@@ -1054,6 +1058,13 @@ def finalizar_pedido(request):
             "Ajusta las cantidades del carrito: el inventario cambió desde que agregaste esos productos.",
         )
         return redirect("carrito")
+    if any(not producto["inventario_gestionado"] for producto in productos_carrito):
+        messages.error(
+            request,
+            "No se pueden recibir pedidos de productos sin existencias registradas. "
+            "Contacta a la floristería para confirmar disponibilidad.",
+        )
+        return redirect("carrito")
 
     form = DireccionEntregaForm(
         request.POST or None,
@@ -1122,6 +1133,96 @@ def confirmacion_pedido(request, solicitud_id):
     )
 
 
+def _ajustar_inventario_solicitud(solicitud, *, reponer):
+    cantidades = {}
+    nombres = {}
+    for detalle in solicitud.productos.all():
+        slug = detalle.producto_slug
+        cantidades[slug] = cantidades.get(slug, 0) + detalle.cantidad
+        nombres[slug] = detalle.producto_nombre
+
+    if not cantidades:
+        return "La solicitud no tiene productos asociados."
+
+    flores = {
+        flor.slug: flor
+        for flor in Flor.objects.select_for_update()
+        .filter(slug__in=cantidades)
+        .order_by("pk")
+    }
+    faltantes = set(cantidades) - flores.keys()
+    if faltantes:
+        productos = ", ".join(nombres[slug] for slug in sorted(faltantes))
+        return (
+            f"No hay registros de inventario para: {productos}. "
+            "Completa el inventario antes de continuar."
+        )
+
+    for slug, cantidad in cantidades.items():
+        existencia = flores[slug].cantidad
+        if reponer:
+            if existencia + cantidad > 2_147_483_647:
+                return "La reposición superaría el máximo permitido de existencias."
+        elif existencia < cantidad:
+            return (
+                f"No hay suficientes existencias de {nombres[slug]} "
+                f"(disponibles: {existencia}; solicitadas: {cantidad})."
+            )
+
+    for slug, cantidad in cantidades.items():
+        flor = flores[slug]
+        flor.cantidad += cantidad if reponer else -cantidad
+        flor.save(update_fields=("cantidad", "actualizado_en"))
+    return None
+
+
+@_session_required()
+@require_http_methods(["GET"])
+def ruta_entrega(request, solicitud_id):
+    solicitud = get_object_or_404(
+        SolicitudPedido.objects.only(
+            "id",
+            "usuario_id",
+            "estado",
+            "direccion",
+            "comuna",
+            "ciudad",
+            "codigo_postal",
+        ),
+        pk=solicitud_id,
+    )
+    usuario = request.current_usuario
+    if (
+        usuario.tipo not in {"Admin", "Administrador"}
+        and solicitud.usuario_id != usuario.pk
+    ):
+        return HttpResponseForbidden(
+            "No tienes permiso para consultar la ruta de este pedido."
+        )
+    if solicitud.estado not in {
+        SolicitudPedido.Estado.DESPACHADO,
+        SolicitudPedido.Estado.ENTREGADO,
+    }:
+        return JsonResponse(
+            {"error": "La ruta estará disponible cuando el pedido sea despachado."},
+            status=409,
+        )
+
+    destino = (
+        f"{solicitud.direccion}, {solicitud.comuna}, {solicitud.ciudad}, "
+        f"{solicitud.codigo_postal}, Colombia"
+    )
+    try:
+        ruta = compute_route(
+            settings.GOOGLE_MAPS_ORIGIN,
+            destino,
+            settings.GOOGLE_MAPS_ROUTES_API_KEY,
+        )
+    except GoogleMapsError as error:
+        return JsonResponse({"error": str(error)}, status=503)
+    return JsonResponse(ruta)
+
+
 def _solicitud_para_vista(solicitud):
     productos = [
         {
@@ -1145,9 +1246,33 @@ def _solicitud_para_vista(solicitud):
         }
         for documento in solicitud.documentos_tributarios.all()
     ]
+    etapas = (
+        ("pendiente", "Solicitud recibida"),
+        ("contactado", "En gestión"),
+        ("despachado", "Despachado"),
+        ("entregado", "Entregado"),
+    )
+    estados = [estado for estado, _ in etapas]
+    cancelada = solicitud.estado == SolicitudPedido.Estado.CANCELADO
+    indice_actual = (
+        estados.index(solicitud.estado)
+        if solicitud.estado in estados
+        else -1
+    )
     return {
         "id": solicitud.pk,
         "estado": solicitud.get_estado_display(),
+        "estado_codigo": solicitud.estado,
+        "inventario_descontado": solicitud.inventario_descontado,
+        "pedido_cancelado": cancelada,
+        "etapas_seguimiento": [
+            {
+                "nombre": nombre,
+                "completada": indice <= indice_actual,
+                "actual": indice == indice_actual,
+            }
+            for indice, (_, nombre) in enumerate(etapas)
+        ],
         "creado_en": solicitud.creado_en,
         "direccion": solicitud.direccion,
         "codigo_postal": solicitud.codigo_postal,
@@ -1187,7 +1312,10 @@ def pedidos_admin(request):
 @require_http_methods(["GET", "POST"])
 def detalle_pedido_admin(request, solicitud_id):
     solicitud = get_object_or_404(
-        SolicitudPedido.objects.select_related("usuario").prefetch_related(
+        SolicitudPedido.objects.select_related(
+            "usuario",
+            "pago_confirmado_por",
+        ).prefetch_related(
             "productos",
             "documentos_tributarios",
         ),
@@ -1198,12 +1326,60 @@ def detalle_pedido_admin(request, solicitud_id):
         instance=solicitud,
     )
     if request.method == "POST" and form.is_valid():
-        solicitud = form.save(commit=False)
-        solicitud.save(update_fields=("estado",))
-        messages.success(
-            request,
-            f"Estado de la solicitud #{solicitud.pk} actualizado.",
-        )
+        nuevo_estado = form.cleaned_data["estado"]
+        with transaction.atomic():
+            solicitud = get_object_or_404(
+                SolicitudPedido.objects.select_for_update(),
+                pk=solicitud_id,
+            )
+            if nuevo_estado == solicitud.estado:
+                messages.info(request, "El pedido ya tiene ese estado.")
+            elif nuevo_estado not in TRANSICIONES_ESTADO_SOLICITUD.get(
+                solicitud.estado,
+                (),
+            ):
+                messages.error(
+                    request,
+                    "Ese cambio de estado no está permitido para el pedido.",
+                )
+            elif (
+                nuevo_estado == SolicitudPedido.Estado.DESPACHADO
+                and solicitud.pago_confirmado_en is None
+            ):
+                messages.error(
+                    request,
+                    "Confirma el pago recibido antes de despachar el pedido.",
+                )
+            else:
+                if (
+                    nuevo_estado == SolicitudPedido.Estado.CANCELADO
+                    and solicitud.inventario_descontado
+                ):
+                    error_stock = _ajustar_inventario_solicitud(
+                        solicitud,
+                        reponer=True,
+                    )
+                    if error_stock:
+                        messages.error(request, error_stock)
+                        return redirect(
+                            "admin_detalle_pedido",
+                            solicitud_id=solicitud.pk,
+                        )
+                    solicitud.inventario_descontado = False
+                solicitud.estado = nuevo_estado
+                solicitud.save(
+                    update_fields=("estado", "inventario_descontado")
+                )
+                messages.success(
+                    request,
+                    (
+                        f"Estado de la solicitud #{solicitud.pk} actualizado. "
+                        "Si ya se recibió el pago, gestiona el reembolso por fuera del sitio."
+                        if nuevo_estado == SolicitudPedido.Estado.CANCELADO
+                        and solicitud.pago_confirmado_en is not None
+                        else f"Estado de la solicitud #{solicitud.pk} actualizado."
+                    ),
+                )
         return redirect("admin_detalle_pedido", solicitud_id=solicitud.pk)
     return render(
         request,
@@ -1213,10 +1389,81 @@ def detalle_pedido_admin(request, solicitud_id):
                 **_solicitud_para_vista(solicitud),
                 "usuario_nombre": solicitud.usuario.nombre,
                 "usuario_correo": solicitud.usuario.correo,
+                "pago_confirmado_en": solicitud.pago_confirmado_en,
+                "pago_confirmado_por_nombre": (
+                    solicitud.pago_confirmado_por.nombre
+                    if solicitud.pago_confirmado_por_id
+                    else None
+                ),
             },
             "form": form,
         },
     )
+
+
+@_session_required(admin_only=True)
+@require_POST
+def confirmar_pago_pedido(request, solicitud_id):
+    form = ConfirmacionPagoForm(request.POST)
+    if not form.is_valid():
+        messages.error(
+            request,
+            "Marca la confirmación solo después de verificar que el dinero fue recibido.",
+        )
+        return redirect(
+            "admin_detalle_pedido",
+            solicitud_id=solicitud_id,
+        )
+
+    with transaction.atomic():
+        solicitud = get_object_or_404(
+            SolicitudPedido.objects.select_for_update(),
+            pk=solicitud_id,
+        )
+        if solicitud.pago_confirmado_en is not None:
+            if solicitud.inventario_descontado:
+                messages.info(
+                    request,
+                    f"El pago de la solicitud #{solicitud.pk} ya estaba confirmado.",
+                )
+            else:
+                messages.error(
+                    request,
+                    "El pago ya estaba registrado, pero el descuento de inventario no. "
+                    "Verifica y corrige el inventario manualmente antes de continuar.",
+                )
+        elif solicitud.estado in {
+            SolicitudPedido.Estado.CANCELADO,
+            SolicitudPedido.Estado.CERRADO,
+        }:
+            messages.error(request, "No se puede confirmar el pago de un pedido cerrado o cancelado.")
+        else:
+            error_stock = _ajustar_inventario_solicitud(
+                solicitud,
+                reponer=False,
+            )
+            if error_stock:
+                messages.error(
+                    request,
+                    f"No se confirmó el pago ni se descontó el inventario. {error_stock}",
+                )
+            else:
+                solicitud.pago_confirmado_en = timezone.now()
+                solicitud.pago_confirmado_por = request.current_usuario
+                solicitud.inventario_descontado = True
+                solicitud.save(
+                    update_fields=(
+                        "pago_confirmado_en",
+                        "pago_confirmado_por",
+                        "inventario_descontado",
+                    )
+                )
+                messages.success(
+                    request,
+                    f"Pago confirmado y existencias descontadas para la solicitud #{solicitud.pk}. "
+                    "La factura aún debe emitirse y validarse en la DIAN.",
+                )
+    return redirect("admin_detalle_pedido", solicitud_id=solicitud.pk)
 
 
 @require_POST
@@ -1282,6 +1529,19 @@ def registrar_documento_dian(request, solicitud_id):
     )
     form = DocumentoDIANForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
+        if (
+            form.cleaned_data["tipo"] == DocumentoDIAN.Tipo.FACTURA
+            and solicitud.pago_confirmado_en is None
+        ):
+            messages.error(
+                request,
+                "Confirma primero la recepción del pago; después emite y valida "
+                "la factura en la DIAN.",
+            )
+            return redirect(
+                "admin_detalle_pedido",
+                solicitud_id=solicitud.pk,
+            )
         documento = form.save(commit=False)
         documento.solicitud = solicitud
         documento.registrado_por = request.current_usuario

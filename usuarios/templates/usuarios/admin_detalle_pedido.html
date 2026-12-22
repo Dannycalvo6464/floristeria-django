@@ -34,10 +34,15 @@
             </div>
         </section>
     </div>
+    {% include "usuarios/fragmentos_seguimiento_pedido.html" with solicitud=solicitud %}
+    {% if solicitud.estado_codigo == "despachado" or solicitud.estado_codigo == "entregado" %}
+        {% include "usuarios/fragmentos_ruta_pedido.html" with solicitud=solicitud %}
+    {% endif %}
 
     <section class="panel order-receipt-section" aria-labelledby="status-title">
         <h2 id="status-title">Gestionar estado</h2>
         <p>Estado actual: <strong>{{ solicitud.estado }}</strong></p>
+        <p>Solo se puede despachar un pedido con pago confirmado. La cancelación antes del despacho repone el inventario; el reembolso del pago debe gestionarse por fuera del sitio.</p>
         <form method="post">
             {% csrf_token %}
             <div class="form-field">
@@ -49,6 +54,23 @@
         </form>
     </section>
 
+    <section class="panel order-receipt-section" aria-labelledby="payment-title">
+        <h2 id="payment-title">Verificación del pago</h2>
+        {% if solicitud.pago_confirmado_en %}
+            <p>Pago confirmado por <strong>{{ solicitud.pago_confirmado_por_nombre|default:"un administrador" }}</strong> el {{ solicitud.pago_confirmado_en|date:"j/m/Y H:i" }}.</p>
+            {% if solicitud.inventario_descontado %}<p>Las existencias de los productos de esta solicitud ya se descontaron del inventario.</p>{% endif %}
+        {% else %}
+            <p>El sitio no procesa cobros. Verifica el pedido, su valor final, las existencias y la recepción efectiva del dinero antes de confirmar el pago. Al confirmar, el inventario se descuenta automáticamente.</p>
+            <form method="post" action="{% url 'confirmar_pago_pedido' solicitud.id %}">
+                {% csrf_token %}
+                <div class="form-field">
+                    <label><input type="checkbox" name="confirmo_pago" required> Confirmo que verifiqué la recepción efectiva del pago.</label>
+                </div>
+                <button class="btn" type="submit">Confirmar pago recibido</button>
+            </form>
+        {% endif %}
+    </section>
+
     <section class="panel order-receipt-section" aria-labelledby="dian-documents-title">
         <h2 id="dian-documents-title">Documentos DIAN asociados</h2>
         {% if solicitud.documentos_tributarios %}
@@ -56,7 +78,14 @@
         {% else %}
             <p>No hay documentos DIAN registrados para esta solicitud.</p>
         {% endif %}
-        <p>Este sitio no genera, firma ni valida facturas. Registra un documento aquí únicamente después de emitirlo en el sistema DIAN y confirmar su validación.</p>
+        <p>Este sitio no genera, firma ni valida facturas. Después de confirmar el pago, emite la factura en el software gratuito de la DIAN, verifica su validación y luego registra su referencia aquí.</p>
+        <p><a class="text-link" href="https://catalogo-vpfe.dian.gov.co/User/Login" target="_blank" rel="noopener noreferrer">Abrir portal de facturación electrónica DIAN</a></p>
         <a class="btn btn-secondary" href="{% url 'registrar_documento_dian' solicitud.id %}">Registrar documento ya validado</a>
     </section>
+{% endblock %}
+
+{% block extra_scripts %}
+    {% if solicitud.estado_codigo == "despachado" or solicitud.estado_codigo == "entregado" %}
+        {% include "usuarios/fragmentos_mapa_scripts.html" %}
+    {% endif %}
 {% endblock %}

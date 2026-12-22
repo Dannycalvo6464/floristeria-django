@@ -1,0 +1,25 @@
+<section class="panel order-progress{% if compacto %} order-progress-compact{% endif %}" aria-label="Seguimiento del pedido">
+    <div class="order-progress-heading">
+        <div>
+            <span class="eyebrow">Así va tu pedido</span>
+            <h2>{{ solicitud.estado }}</h2>
+        </div>
+        {% if not compacto %}
+            <p>El estado se actualiza cuando el equipo prepara y despacha tu pedido.</p>
+        {% endif %}
+    </div>
+    {% if solicitud.pedido_cancelado %}
+        <p class="order-progress-cancelled"><strong>Pedido cancelado.</strong> Si el pago ya se había confirmado, las existencias se devolvieron al inventario.</p>
+    {% elif solicitud.estado_codigo == "cerrado" %}
+        <p>Estado del pedido: <strong>{{ solicitud.estado }}</strong></p>
+    {% else %}
+        <ol class="order-progress-steps">
+            {% for etapa in solicitud.etapas_seguimiento %}
+                <li class="{% if etapa.completada %}is-complete{% endif %}{% if etapa.actual %} is-current{% endif %}"{% if etapa.actual %} aria-current="step"{% endif %}>
+                    <span class="order-progress-marker" aria-hidden="true">{% if etapa.completada %}✓{% else %}{{ forloop.counter }}{% endif %}</span>
+                    <span>{{ etapa.nombre }}</span>
+                </li>
+            {% endfor %}
+        </ol>
+    {% endif %}
+</section>

@@ -4,49 +4,112 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#fbf8f3">
+    <meta name="theme-color" content="#e91e72">
     <title>{% block title %}Flores Cali{% endblock %}</title>
     <link rel="stylesheet" href="{% static 'usuarios/css/site.css' %}">
     {% block extra_head %}{% endblock %}
 </head>
 <body>
     <header class="site-header">
-        <div class="nav-wrap">
-            <a class="brand" href="{% url 'inicio' %}">
-                <span class="brand-mark" aria-hidden="true">✿</span>
-                <span>Flores Cali</span>
-            </a>
-            <nav class="main-nav" aria-label="Navegación principal">
-                <a href="{% url 'inicio' %}">Inicio</a>
-                <a href="{% url 'catalogo' %}">Catálogo</a>
-                {% if request.session.usuario_id %}
-                    {% if request.session.usuario_tipo == "Admin" or request.session.usuario_tipo == "Administrador" %}
-                        <a href="{% url 'panel_admin' %}">Administración</a>
-                    {% else %}
-                        <a href="{% url 'panel_usuario' %}">Mi espacio</a>
-                    {% endif %}
-                {% endif %}
-            </nav>
-            <div class="nav-actions">
-                <a class="nav-link nav-cart-link" href="{% url 'carrito' %}" aria-label="Carrito, {{ carrito_cantidad }} artículos">
-                    <svg class="nav-cart-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
-                        <circle cx="9" cy="20" r="1"></circle>
-                        <circle cx="19" cy="20" r="1"></circle>
-                        <path d="M2.5 3h2l2.7 12.2a2 2 0 0 0 2 1.6h9.3a2 2 0 0 0 1.9-1.4L22 8H6"></path>
-                    </svg>
-                    <span>Carrito</span>
-                    <span class="nav-count" id="cart-count" aria-live="polite">{{ carrito_cantidad }}</span>
-                </a>
-                {% if request.session.usuario_id %}
-                    <form method="post" action="{% url 'logout' %}">
-                        {% csrf_token %}
-                        <button class="btn btn-secondary btn-small" type="submit">Cerrar sesión</button>
-                    </form>
-                {% else %}
-                    <a class="btn btn-secondary btn-small" href="{% url 'login' %}">Iniciar sesión</a>
-                {% endif %}
+        <div class="site-topbar">
+            <div class="site-topbar-inner">
+                <span>Más de 10 años creando momentos especiales</span>
+                <span>Entregas en Cali, Yumbo, Jamundí y Palmira</span>
+                <a href="tel:+573134068215">Asesoría: +57 313 406 8215</a>
             </div>
         </div>
+        <div class="storefront-primary">
+            <div class="nav-wrap">
+                <a class="brand" href="{% url 'inicio' %}">
+                    <span class="brand-mark" aria-hidden="true">✿</span>
+                    <span>Flores Cali</span>
+                </a>
+                <form class="header-search" method="get" action="{% url 'catalogo' %}" role="search">
+                    <label class="visually-hidden" for="header-product-search">Buscar arreglos florales</label>
+                    <input id="header-product-search" name="q" type="search" maxlength="100"
+                           value="{{ consulta|default:'' }}" placeholder="Buscar por nombre de arreglo"
+                           autocomplete="off">
+                    <button type="submit" aria-label="Buscar en el catálogo">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                             stroke-linecap="round" aria-hidden="true" focusable="false">
+                            <circle cx="10.8" cy="10.8" r="6.8"></circle>
+                            <path d="m16 16 4.5 4.5"></path>
+                        </svg>
+                    </button>
+                </form>
+                <div class="nav-actions">
+                    {% if request.session.usuario_id %}
+                        {% if request.session.usuario_tipo == "Admin" or request.session.usuario_tipo == "Administrador" %}
+                            <a class="account-link" href="{% url 'panel_admin' %}" aria-label="Ir a administración">
+                        {% else %}
+                            <a class="account-link" href="{% url 'panel_usuario' %}" aria-label="Ir a mi cuenta">
+                        {% endif %}
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+                                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                                    <circle cx="12" cy="8" r="3.5"></circle>
+                                    <path d="M5 20c.5-3.4 3.2-5.5 7-5.5s6.5 2.1 7 5.5"></path>
+                                </svg>
+                                <span class="nav-action-label">Mi cuenta</span>
+                            </a>
+                    {% else %}
+                        <a class="account-link" href="{% url 'login' %}" aria-label="Iniciar sesión">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+                                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                                <circle cx="12" cy="8" r="3.5"></circle>
+                                <path d="M5 20c.5-3.4 3.2-5.5 7-5.5s6.5 2.1 7 5.5"></path>
+                            </svg>
+                            <span class="nav-action-label">Iniciar sesión</span>
+                        </a>
+                    {% endif %}
+                    <a class="nav-link nav-cart-link" href="{% url 'carrito' %}"
+                       aria-label="Carrito, {{ carrito_cantidad }} artículos">
+                        <svg class="nav-cart-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                             stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
+                             aria-hidden="true" focusable="false">
+                            <circle cx="9" cy="20" r="1"></circle>
+                            <circle cx="19" cy="20" r="1"></circle>
+                            <path d="M2.5 3h2l2.7 12.2a2 2 0 0 0 2 1.6h9.3a2 2 0 0 0 1.9-1.4L22 8H6"></path>
+                        </svg>
+                        <span class="nav-action-label">Carrito</span>
+                        <span class="nav-count" id="cart-count" aria-live="polite">{{ carrito_cantidad }}</span>
+                    </a>
+                    {% if request.session.usuario_id %}
+                        <form method="post" action="{% url 'logout' %}">
+                            {% csrf_token %}
+                            <button class="btn btn-secondary btn-small header-logout" type="submit">Salir</button>
+                        </form>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        <nav class="storefront-secondary" aria-label="Navegación principal">
+            <div class="storefront-secondary-inner">
+                {% if categorias_destacadas or categorias %}
+                    <details class="category-menu">
+                        <summary><span aria-hidden="true">☰</span> Categorías</summary>
+                        <div class="category-menu-panel">
+                            <a href="{% url 'catalogo' %}">Todos los arreglos</a>
+                            {% if categorias_destacadas %}
+                                {% for categoria in categorias_destacadas %}
+                                    <a href="{% url 'catalogo' %}?categoria={{ categoria|urlencode }}">{{ categoria }}</a>
+                                {% endfor %}
+                            {% elif categorias %}
+                                {% for categoria in categorias %}
+                                    <a href="{% url 'catalogo' %}?categoria={{ categoria|urlencode }}">{{ categoria }}</a>
+                                {% endfor %}
+                            {% endif %}
+                        </div>
+                    </details>
+                {% else %}
+                    <a href="{% url 'catalogo' %}"><span aria-hidden="true">☰</span> Categorías</a>
+                {% endif %}
+                <a href="{% url 'inicio' %}" {% if request.resolver_match.url_name == "inicio" %}aria-current="page"{% endif %}>Inicio</a>
+                <a href="{% url 'catalogo' %}" {% if request.resolver_match.url_name == "catalogo" %}aria-current="page"{% endif %}>Catálogo</a>
+                <a href="{% url 'inicio' %}#shopping-guide-title">Cómo comprar</a>
+                <a href="{% url 'inicio' %}#nosotros">Nosotros</a>
+                <a href="{% url 'inicio' %}#contacto">Contacto</a>
+            </div>
+        </nav>
     </header>
 
     <main>
@@ -64,8 +127,22 @@
 
     <footer class="site-footer">
         <div class="site-footer-inner">
-            <span>Flores Cali</span>
+            <div class="site-footer-brand">
+                <a class="brand" href="{% url 'inicio' %}">
+                    <span class="brand-mark" aria-hidden="true">✿</span>
+                    <span>Flores Cali</span>
+                </a>
+                <p>Flores frescas y detalles para compartir momentos especiales.</p>
+            </div>
+            <nav class="site-footer-links" aria-label="Enlaces de Flores Cali">
+                <a href="{% url 'inicio' %}">Inicio</a>
+                <a href="{% url 'catalogo' %}">Catálogo</a>
+                <a href="{% url 'inicio' %}#nosotros">Nosotros</a>
+                <a href="{% url 'inicio' %}#contacto">Contacto</a>
+                <a href="tel:+573134068215">+57 313 406 8215</a>
+            </nav>
         </div>
+        <div class="site-footer-bottom">Flores Cali · Entregas en Cali, Yumbo, Jamundí y Palmira</div>
     </footer>
     <div class="toast" id="cart-notice" role="status" aria-live="polite" aria-atomic="true" hidden></div>
     {% block extra_scripts %}{% endblock %}
