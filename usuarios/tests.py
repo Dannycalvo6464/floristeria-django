@@ -15,7 +15,11 @@ from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
 from usuarios.catalog import PRODUCTOS_FLORES_CALI
-from usuarios.maps import MapsDirectionsError, build_maps_directions_url
+from usuarios.maps import (
+    MapsDirectionsError,
+    build_maps_directions_url,
+    validate_google_maps_directions_url,
+)
 from usuarios.models import (
     DetalleSolicitudPedido,
     DocumentoDIAN,
@@ -1743,6 +1747,10 @@ class DocumentoDIANWorkflowTest(TestCase):
         update_data = {
             'accion': 'actualizar_direccion',
             'direccion': 'Cra. 6 Nte. #51N76',
+            'url_ruta_google_maps': (
+                'https://www.google.com/maps/dir/Origin/Destination/'
+                '@3.45,-76.53,15z/data=!3m1!4b1?entry=ttu'
+            ),
             'confirmar_actualizacion': 'on',
         }
 
@@ -1754,11 +1762,29 @@ class DocumentoDIANWorkflowTest(TestCase):
         self.solicitud.refresh_from_db()
         self.assertEqual(self.solicitud.direccion, 'Calle 5 # 10-20')
 
+        invalid_url_response = self.client.post(
+            detail_url,
+            {
+                **update_data,
+                'url_ruta_google_maps': 'https://example.com/maps/dir/Destination',
+            },
+        )
+        self.assertEqual(invalid_url_response.status_code, 200)
+        self.assertTrue(
+            invalid_url_response.context['direccion_form'].errors[
+                'url_ruta_google_maps'
+            ]
+        )
+
         response = self.client.post(detail_url, update_data)
 
         self.assertRedirects(response, detail_url)
         self.solicitud.refresh_from_db()
         self.assertEqual(self.solicitud.direccion, 'Cra. 6 Nte. #51N76')
+        self.assertEqual(
+            self.solicitud.url_ruta_google_maps,
+            update_data['url_ruta_google_maps'],
+        )
         self.assertEqual(self.solicitud.comuna, '19')
         self.assertEqual(self.solicitud.ciudad, 'Cali')
         self.assertEqual(self.solicitud.codigo_postal, '760001')
@@ -1770,7 +1796,10 @@ class DocumentoDIANWorkflowTest(TestCase):
                 reverse('ruta_entrega', kwargs={'solicitud_id': self.solicitud.pk})
             )
         self.assertEqual(route_response.status_code, 200)
-        self.assertIn('Cra.+6+Nte.+%2351N76', route_response.json()['directions_url'])
+        self.assertEqual(
+            route_response.json()['directions_url'],
+            update_data['url_ruta_google_maps'],
+        )
 
     def test_cliente_no_puede_corregir_direccion_del_pedido(self):
         self._login(self.client, self.cliente)
@@ -2059,6 +2088,29 @@ class MapsDirectionsUrlTest(TestCase):
         )
         self.assertEqual(query['travelmode'], ['driving'])
         self.assertNotIn('key=', directions_url)
+
+    def test_validate_google_maps_directions_url_only_accepts_google_maps_routes(self):
+        route_url = (
+            'https://www.google.com/maps/dir/Origin/Destination/'
+            '@3.45,-76.53,15z/data=!3m1!4b1?entry=ttu'
+        )
+        self.assertEqual(validate_google_maps_directions_url(route_url), route_url)
+
+        with self.assertRaisesMessage(
+            MapsDirectionsError,
+            'Usa un enlace HTTPS de indicaciones de www.google.com/maps/dir/.',
+        ):
+            validate_google_maps_directions_url(
+                'https://example.com/maps/dir/Destination'
+            )
+
+        with self.assertRaisesMessage(
+            MapsDirectionsError,
+            'Usa un enlace HTTPS de indicaciones de www.google.com/maps/dir/.',
+        ):
+            validate_google_maps_directions_url(
+                'http://www.google.com/maps/dir/Destination'
+            )
 
     def test_build_maps_directions_url_rejects_missing_origin_or_destination(self):
         with self.assertRaisesMessage(

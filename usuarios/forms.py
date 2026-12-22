@@ -6,6 +6,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.core.validators import RegexValidator
 
+from .maps import MapsDirectionsError, validate_google_maps_directions_url
 from .models import (
     TRANSICIONES_ESTADO_SOLICITUD,
     DocumentoDIAN,
@@ -244,6 +245,16 @@ class DireccionPedidoForm(forms.Form):
         ),
         error_messages={'required': 'Ingresa la dirección correcta.'},
     )
+    url_ruta_google_maps = forms.CharField(
+        label='Enlace de Google Maps con el pin exacto (opcional)',
+        max_length=2000,
+        required=False,
+        help_text=(
+            'Pega el enlace de indicaciones compartido desde Google Maps. '
+            'Si lo dejas vacío, la ruta se calcula con la dirección escrita.'
+        ),
+        widget=forms.URLInput(attrs={'autocomplete': 'url'}),
+    )
     confirmar_actualizacion = forms.BooleanField(
         label='Confirmo que esta es la dirección correcta para el pedido.',
         required=True,
@@ -251,6 +262,15 @@ class DireccionPedidoForm(forms.Form):
             'required': 'Confirma la dirección antes de actualizar el pedido.',
         },
     )
+
+    def clean_url_ruta_google_maps(self):
+        url = self.cleaned_data.get('url_ruta_google_maps', '')
+        if not url:
+            return ''
+        try:
+            return validate_google_maps_directions_url(url)
+        except MapsDirectionsError as error:
+            raise forms.ValidationError(str(error)) from error
 
 
 class ConfirmacionPagoForm(forms.Form):

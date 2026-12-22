@@ -50,7 +50,11 @@ from .forms import (
     InventarioStockForm,
     PerfilUsuarioForm,
 )
-from .maps import MapsDirectionsError, build_maps_directions_url
+from .maps import (
+    MapsDirectionsError,
+    build_maps_directions_url,
+    validate_google_maps_directions_url,
+)
 from .models import (
     TRANSICIONES_ESTADO_SOLICITUD,
     DetalleSolicitudPedido,
@@ -1209,6 +1213,7 @@ def ruta_entrega(request, solicitud_id):
             "comuna",
             "ciudad",
             "codigo_postal",
+            "url_ruta_google_maps",
         ),
         pk=solicitud_id,
     )
@@ -1234,9 +1239,10 @@ def ruta_entrega(request, solicitud_id):
         f"{solicitud.codigo_postal}, Colombia"
     )
     try:
-        directions_url = build_maps_directions_url(
-            settings.GOOGLE_MAPS_ORIGIN,
-            destino,
+        directions_url = (
+            validate_google_maps_directions_url(solicitud.url_ruta_google_maps)
+            if solicitud.url_ruta_google_maps
+            else build_maps_directions_url(settings.GOOGLE_MAPS_ORIGIN, destino)
         )
     except MapsDirectionsError as error:
         return JsonResponse({"error": str(error)}, status=503)
@@ -1351,7 +1357,10 @@ def detalle_pedido_admin(request, solicitud_id):
     )
     direccion_form = DireccionPedidoForm(
         request.POST if actualizar_direccion else None,
-        initial={"direccion": solicitud.direccion},
+        initial={
+            "direccion": solicitud.direccion,
+            "url_ruta_google_maps": solicitud.url_ruta_google_maps,
+        },
     )
     if actualizar_direccion and direccion_form.is_valid():
         with transaction.atomic():
@@ -1360,21 +1369,29 @@ def detalle_pedido_admin(request, solicitud_id):
                 pk=solicitud_id,
             )
             nueva_direccion = direccion_form.cleaned_data["direccion"]
-            if solicitud.direccion == nueva_direccion:
-                messages.info(request, "La dirección del pedido ya coincide.")
-            else:
+            nueva_url_ruta = direccion_form.cleaned_data["url_ruta_google_maps"]
+            campos_actualizados = []
+            if solicitud.direccion != nueva_direccion:
                 solicitud.direccion = nueva_direccion
-                solicitud.save(update_fields=("direccion",))
+                campos_actualizados.append("direccion")
+            if solicitud.url_ruta_google_maps != nueva_url_ruta:
+                solicitud.url_ruta_google_maps = nueva_url_ruta
+                campos_actualizados.append("url_ruta_google_maps")
+
+            if campos_actualizados:
+                solicitud.save(update_fields=tuple(campos_actualizados))
                 logger.info(
-                    "Administrator %s updated delivery address for order %s",
+                    "Administrator %s updated delivery route data for order %s",
                     request.current_usuario.pk,
                     solicitud.pk,
                 )
                 messages.success(
                     request,
-                    f"Dirección del pedido #{solicitud.pk} actualizada. "
+                    f"Datos de ruta del pedido #{solicitud.pk} actualizados. "
                     "El estado y el pago no se modificaron.",
                 )
+            else:
+                messages.info(request, "Los datos de ruta del pedido ya coinciden.")
         return redirect("admin_detalle_pedido", solicitud_id=solicitud.pk)
     if request.method == "POST" and not actualizar_direccion and form.is_valid():
         nuevo_estado = form.cleaned_data["estado"]

@@ -40,6 +40,7 @@ class SolicitudPedido(models.Model):
     ciudad = models.CharField(max_length=100)
     comuna = models.CharField(max_length=100)
     detalles_domicilio = models.CharField(max_length=250, blank=True)
+    url_ruta_google_maps = models.URLField(max_length=2000, blank=True)
     datos_autorizados = models.BooleanField(default=False)
     total_referencia = models.DecimalField(max_digits=12, decimal_places=2)
     estado = models.CharField(

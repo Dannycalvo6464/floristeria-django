@@ -21,7 +21,7 @@
             if (
                 directionsUrl.protocol !== "https:"
                 || directionsUrl.hostname !== "www.google.com"
-                || directionsUrl.pathname !== "/maps/dir/"
+                || !directionsUrl.pathname.startsWith("/maps/dir/")
             ) {
                 throw new Error("Google Maps devolvió un enlace de ruta inválido.");
             }
