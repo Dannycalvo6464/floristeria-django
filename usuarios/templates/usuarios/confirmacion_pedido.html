@@ -8,7 +8,7 @@
         <span class="order-confirmation-icon" aria-hidden="true">✓</span>
         <span class="eyebrow">Solicitud recibida</span>
         <h1>Gracias, {{ request.current_usuario.nombre }}</h1>
-        <p>Registramos tu solicitud #{{ solicitud.id }}. Está pendiente de revisión; todavía no se ha realizado ningún cobro ni se han confirmado existencias.</p>
+        <p>Registramos tu solicitud #{{ solicitud.id }}. Está pendiente de revisión; todavía no se ha realizado ningún cobro ni se han confirmado existencias. Esta constancia no es una factura.</p>
     </section>
 
     <div class="order-receipt">
@@ -38,5 +38,11 @@
             <p class="order-status">Estado: <strong>{{ solicitud.estado }}</strong></p>
         </section>
     </div>
+    {% if solicitud.documentos_tributarios %}
+        <section class="panel order-receipt-section">
+            <h2>Documentos electrónicos registrados</h2>
+            {% include "usuarios/fragmentos_documentos_dian.html" with documentos=solicitud.documentos_tributarios %}
+        </section>
+    {% endif %}
     <a class="btn" href="{% url 'mis_pedidos' %}">Ver mis pedidos</a>
 {% endblock %}

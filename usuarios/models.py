@@ -78,6 +78,43 @@ class DetalleSolicitudPedido(models.Model):
         return f'{self.producto_nombre} × {self.cantidad}'
 
 
+class DocumentoDIAN(models.Model):
+    class Tipo(models.TextChoices):
+        FACTURA = 'factura', 'Factura electrónica'
+        NOTA_CREDITO = 'nota_credito', 'Nota crédito electrónica'
+        NOTA_DEBITO = 'nota_debito', 'Nota débito electrónica'
+
+    solicitud = models.ForeignKey(
+        SolicitudPedido,
+        on_delete=models.CASCADE,
+        related_name='documentos_tributarios',
+    )
+    tipo = models.CharField(max_length=20, choices=Tipo.choices)
+    numero = models.CharField(max_length=100)
+    codigo_validacion = models.CharField(max_length=150, unique=True)
+    fecha_expedicion = models.DateField()
+    registrado_por = models.ForeignKey(
+        Usuario,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name='documentos_dian_registrados',
+    )
+    registrado_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'documentos_dian'
+        ordering = ['fecha_expedicion', 'id']
+        constraints = [
+            models.UniqueConstraint(
+                fields=('tipo', 'numero'),
+                name='documento_dian_tipo_numero_uniq',
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.get_tipo_display()} {self.numero}'
+
+
 class Flor(models.Model):
     nombre = models.CharField(max_length=100)
     slug = models.SlugField(max_length=120, unique=True, blank=True)

@@ -14,7 +14,13 @@ from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
 from usuarios.catalog import PRODUCTOS_FLORES_CALI
-from usuarios.models import DetalleSolicitudPedido, Flor, SolicitudPedido, Usuario
+from usuarios.models import (
+    DetalleSolicitudPedido,
+    DocumentoDIAN,
+    Flor,
+    SolicitudPedido,
+    Usuario,
+)
 
 
 class UsuarioRoutesTest(TestCase):
@@ -1565,6 +1571,132 @@ class InventarioRoutesTest(TestCase):
         self.assertRedirects(response, detail_url)
         solicitud.refresh_from_db()
         self.assertEqual(solicitud.estado, SolicitudPedido.Estado.CONTACTADO)
+
+
+class DocumentoDIANWorkflowTest(TestCase):
+    def setUp(self):
+        self.admin = Usuario.objects.create(
+            nombre='Admin',
+            correo='admin@flores.com',
+            contrasena='legacy',
+            tipo='Administrador',
+        )
+        self.cliente = Usuario.objects.create(
+            nombre='Cliente',
+            correo='cliente@flores.com',
+            contrasena='legacy',
+            tipo='Usuario',
+        )
+        self.solicitud = SolicitudPedido.objects.create(
+            usuario=self.cliente,
+            direccion='Calle 5 # 10-20',
+            codigo_postal='760001',
+            ciudad='Cali',
+            comuna='19',
+            datos_autorizados=True,
+            total_referencia=Decimal('24000.00'),
+        )
+        DetalleSolicitudPedido.objects.create(
+            solicitud=self.solicitud,
+            producto_slug='rosa-roja',
+            producto_nombre='Rosa Roja',
+            categoria='Rosas',
+            cantidad=2,
+            precio_unitario_referencia=Decimal('12000.00'),
+        )
+
+    def _login(self, client, usuario):
+        session = client.session
+        session['usuario_id'] = usuario.pk
+        session.save()
+
+    def _datos_documento(self, **overrides):
+        return {
+            'tipo': DocumentoDIAN.Tipo.FACTURA,
+            'numero': 'FEV-1',
+            'codigo_validacion': 'CUFE-DE-PRUEBA-1',
+            'fecha_expedicion': '2026-12-21',
+            'confirmo_validacion': 'on',
+            **overrides,
+        }
+
+    def test_admin_registra_solo_documentos_ya_validados_y_cliente_consulta_la_referencia(self):
+        self._login(self.client, self.admin)
+        url = reverse(
+            'registrar_documento_dian',
+            kwargs={'solicitud_id': self.solicitud.pk},
+        )
+        page = self.client.get(url)
+        self.assertContains(page, 'no crea ni valida facturas')
+
+        invalid_response = self.client.post(
+            url,
+            self._datos_documento(confirmo_validacion=''),
+        )
+        self.assertEqual(invalid_response.status_code, 200)
+        self.assertEqual(
+            invalid_response.context['form'].errors['confirmo_validacion'],
+            ['Confirma que el documento ya fue validado por la DIAN.'],
+        )
+        self.assertFalse(DocumentoDIAN.objects.exists())
+
+        response = self.client.post(url, self._datos_documento())
+
+        self.assertRedirects(
+            response,
+            reverse(
+                'admin_detalle_pedido',
+                kwargs={'solicitud_id': self.solicitud.pk},
+            ),
+        )
+        documento = DocumentoDIAN.objects.get()
+        self.assertEqual(documento.registrado_por, self.admin)
+        self.assertEqual(documento.solicitud, self.solicitud)
+
+        client = Client()
+        self._login(client, self.cliente)
+        response = client.get(
+            reverse(
+                'confirmacion_pedido',
+                kwargs={'solicitud_id': self.solicitud.pk},
+            )
+        )
+        self.assertContains(response, 'CUFE-DE-PRUEBA-1')
+        self.assertContains(
+            response,
+            'https://catalogo-vpfe.dian.gov.co/User/SearchDocument',
+        )
+        self.assertContains(response, 'Esta constancia no es una factura')
+
+    def test_documento_validado_no_se_puede_registrar_dos_veces(self):
+        self._login(self.client, self.admin)
+        url = reverse(
+            'registrar_documento_dian',
+            kwargs={'solicitud_id': self.solicitud.pk},
+        )
+        self.client.post(url, self._datos_documento())
+
+        response = self.client.post(url, self._datos_documento(numero='FEV-2'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context['form'].errors)
+        self.assertEqual(DocumentoDIAN.objects.count(), 1)
+
+    def test_solo_un_administrador_puede_registrar_documento_dian(self):
+        url = reverse(
+            'registrar_documento_dian',
+            kwargs={'solicitud_id': self.solicitud.pk},
+        )
+        self.assertRedirects(self.client.get(url), reverse('login'))
+
+        client = Client()
+        self._login(client, self.cliente)
+        self.assertEqual(client.get(url).status_code, 403)
+        self.assertEqual(
+            client.post(url, self._datos_documento()).status_code,
+            403,
+        )
+        self.assertFalse(DocumentoDIAN.objects.exists())
 
 
 class CreateAdminCommandTest(TestCase):

@@ -1,0 +1,12 @@
+<ul class="checkout-product-list">
+    {% for documento in documentos %}
+        <li>
+            <div>
+                <strong>{{ documento.tipo }} · {{ documento.numero }}</strong>
+                <p>{{ documento.codigo_etiqueta }}: <code>{{ documento.codigo_validacion }}</code></p>
+                <small>Expedido el {{ documento.fecha_expedicion|date:"j/m/Y" }}</small>
+            </div>
+            <a class="text-link" href="https://catalogo-vpfe.dian.gov.co/User/SearchDocument" target="_blank" rel="noopener noreferrer">Consultar en DIAN</a>
+        </li>
+    {% endfor %}
+</ul>

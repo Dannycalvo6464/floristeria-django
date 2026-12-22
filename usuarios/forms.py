@@ -6,7 +6,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.core.validators import RegexValidator
 
-from .models import Flor, SolicitudPedido
+from .models import DocumentoDIAN, Flor, SolicitudPedido
 
 
 class PrecioPesosColombianosField(forms.IntegerField):
@@ -212,6 +212,29 @@ class EstadoSolicitudPedidoForm(forms.ModelForm):
         model = SolicitudPedido
         fields = ('estado',)
         labels = {'estado': 'Estado del pedido'}
+
+
+class DocumentoDIANForm(forms.ModelForm):
+    confirmo_validacion = forms.BooleanField(
+        label='Confirmo que este documento ya fue expedido y validado por la DIAN.',
+        required=True,
+        error_messages={
+            'required': 'Confirma que el documento ya fue validado por la DIAN.',
+        },
+    )
+
+    class Meta:
+        model = DocumentoDIAN
+        fields = ('tipo', 'numero', 'codigo_validacion', 'fecha_expedicion')
+        labels = {
+            'tipo': 'Tipo de documento',
+            'numero': 'Número completo del documento',
+            'codigo_validacion': 'CUFE (factura) o CUDE (nota)',
+            'fecha_expedicion': 'Fecha de expedición',
+        }
+        widgets = {
+            'fecha_expedicion': forms.DateInput(attrs={'type': 'date'}),
+        }
 
 
 class DireccionEntregaForm(forms.Form):

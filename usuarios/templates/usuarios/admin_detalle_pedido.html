@@ -48,4 +48,15 @@
             <button class="btn" type="submit">Guardar estado</button>
         </form>
     </section>
+
+    <section class="panel order-receipt-section" aria-labelledby="dian-documents-title">
+        <h2 id="dian-documents-title">Documentos DIAN asociados</h2>
+        {% if solicitud.documentos_tributarios %}
+            {% include "usuarios/fragmentos_documentos_dian.html" with documentos=solicitud.documentos_tributarios %}
+        {% else %}
+            <p>No hay documentos DIAN registrados para esta solicitud.</p>
+        {% endif %}
+        <p>Este sitio no genera, firma ni valida facturas. Registra un documento aquí únicamente después de emitirlo en el sistema DIAN y confirmar su validación.</p>
+        <a class="btn btn-secondary" href="{% url 'registrar_documento_dian' solicitud.id %}">Registrar documento ya validado</a>
+    </section>
 {% endblock %}

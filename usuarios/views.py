@@ -41,12 +41,19 @@ from .context_processors import get_cart_quantity
 from .forms import (
     CantidadFlorForm,
     DireccionEntregaForm,
+    DocumentoDIANForm,
     EstadoSolicitudPedidoForm,
     FlorInventarioForm,
     InventarioStockForm,
     PerfilUsuarioForm,
 )
-from .models import DetalleSolicitudPedido, Flor, SolicitudPedido, Usuario
+from .models import (
+    DetalleSolicitudPedido,
+    DocumentoDIAN,
+    Flor,
+    SolicitudPedido,
+    Usuario,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -1099,7 +1106,10 @@ def finalizar_pedido(request):
 @_session_required()
 def confirmacion_pedido(request, solicitud_id):
     solicitud = get_object_or_404(
-        SolicitudPedido.objects.prefetch_related("productos"),
+        SolicitudPedido.objects.prefetch_related(
+            "productos",
+            "documentos_tributarios",
+        ),
         pk=solicitud_id,
         usuario=request.current_usuario,
     )
@@ -1123,6 +1133,18 @@ def _solicitud_para_vista(solicitud):
         }
         for detalle in solicitud.productos.all()
     ]
+    documentos = [
+        {
+            "tipo": documento.get_tipo_display(),
+            "numero": documento.numero,
+            "codigo_etiqueta": (
+                "CUFE" if documento.tipo == DocumentoDIAN.Tipo.FACTURA else "CUDE"
+            ),
+            "codigo_validacion": documento.codigo_validacion,
+            "fecha_expedicion": documento.fecha_expedicion,
+        }
+        for documento in solicitud.documentos_tributarios.all()
+    ]
     return {
         "id": solicitud.pk,
         "estado": solicitud.get_estado_display(),
@@ -1133,6 +1155,7 @@ def _solicitud_para_vista(solicitud):
         "comuna": solicitud.comuna,
         "detalles_domicilio": solicitud.detalles_domicilio,
         "productos": productos,
+        "documentos_tributarios": documentos,
         "total": formato_cop(solicitud.total_referencia),
     }
 
@@ -1141,7 +1164,7 @@ def _solicitud_para_vista(solicitud):
 def pedidos_admin(request):
     solicitudes = (
         SolicitudPedido.objects.select_related("usuario")
-        .prefetch_related("productos")
+        .prefetch_related("productos", "documentos_tributarios")
         .all()
     )
     return render(
@@ -1164,7 +1187,10 @@ def pedidos_admin(request):
 @require_http_methods(["GET", "POST"])
 def detalle_pedido_admin(request, solicitud_id):
     solicitud = get_object_or_404(
-        SolicitudPedido.objects.select_related("usuario").prefetch_related("productos"),
+        SolicitudPedido.objects.select_related("usuario").prefetch_related(
+            "productos",
+            "documentos_tributarios",
+        ),
         pk=solicitud_id,
     )
     form = EstadoSolicitudPedidoForm(
@@ -1244,6 +1270,40 @@ def actualizar_carrito(request, slug):
     return redirect("carrito")
 
 
+@_session_required(admin_only=True)
+@require_http_methods(["GET", "POST"])
+def registrar_documento_dian(request, solicitud_id):
+    solicitud = get_object_or_404(
+        SolicitudPedido.objects.select_related("usuario").prefetch_related(
+            "productos",
+            "documentos_tributarios",
+        ),
+        pk=solicitud_id,
+    )
+    form = DocumentoDIANForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        documento = form.save(commit=False)
+        documento.solicitud = solicitud
+        documento.registrado_por = request.current_usuario
+        documento.save()
+        messages.success(
+            request,
+            f"Se registró la referencia DIAN {documento.numero}.",
+        )
+        return redirect("admin_detalle_pedido", solicitud_id=solicitud.pk)
+    return render(
+        request,
+        "usuarios/admin_registrar_documento_dian.html",
+        {
+            "solicitud": {
+                **_solicitud_para_vista(solicitud),
+                "usuario_nombre": solicitud.usuario.nombre,
+            },
+            "form": form,
+        },
+    )
+
+
 @require_POST
 def quitar_del_carrito(request, slug):
     carrito = request.session.get("carrito", {})
@@ -1258,7 +1318,7 @@ def quitar_del_carrito(request, slug):
 def mis_pedidos(request):
     solicitudes = SolicitudPedido.objects.filter(
         usuario=request.current_usuario
-    ).prefetch_related("productos")
+    ).prefetch_related("productos", "documentos_tributarios")
     return render(
         request,
         "usuarios/mis_pedidos.html",
