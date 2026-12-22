@@ -774,7 +774,9 @@ class UsuarioRoutesTest(TestCase):
         self.assertContains(response, 'href="/#contacto"')
         self.assertContains(response, 'id="nosotros"')
         self.assertContains(response, 'id="contacto"')
-        self.assertContains(response, 'Lunes a sábado')
+        self.assertContains(response, 'únicamente por encargo')
+        self.assertContains(response, 'No contamos con local abierto al público')
+        self.assertNotContains(response, 'Lunes a sábado')
         self.assertNotContains(response, 'https://www.florescali.com/contents/acercaempresa')
         self.assertNotContains(response, 'https://www.florescali.com/contents/contact')
 
@@ -1800,7 +1802,8 @@ class DocumentoDIANWorkflowTest(TestCase):
             )
         )
         self.assertContains(page, 'data-map-key="browser-test-key"')
-        self.assertContains(page, 'No representa la ubicación en vivo')
+        self.assertContains(page, 'el trayecto es aproximado')
+        self.assertContains(page, 'no representa la ubicación en vivo')
         compute_route_mock.return_value = {
             'encoded_polyline': 'abc',
             'distance_meters': 12000,

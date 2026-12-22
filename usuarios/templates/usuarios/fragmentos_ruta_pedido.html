@@ -3,7 +3,7 @@
         <span class="eyebrow">Seguimiento de entrega</span>
         <h2 id="order-route-title">Ruta estimada</h2>
         <span class="order-route-badge">Trayecto aproximado · Sin GPS en vivo</span>
-        <p>Esta ruta se calcula desde el origen de despacho hasta tu dirección. No representa la ubicación en vivo del mensajero.</p>
+        <p>La ruta se estima desde el municipio de salida configurado hasta tu dirección. Si no se conoce el punto exacto de despacho, el trayecto es aproximado y no representa la ubicación en vivo del mensajero.</p>
     </div>
     {% if google_maps_browser_api_key %}
         <p class="order-route-status" id="route-status-{{ solicitud.id }}" role="status" aria-live="polite">Cargando ruta estimada…</p>

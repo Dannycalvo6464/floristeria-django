@@ -79,11 +79,13 @@ El seguimiento de ruta es estimado, no usa GPS en vivo. El mapa aparece desde qu
 
 | Variable | Configuración |
 | --- | --- |
-| `GOOGLE_MAPS_ORIGIN` | Dirección real de salida de los despachos, completa y validada por el negocio. Es obligatoria para calcular rutas. |
+| `GOOGLE_MAPS_ORIGIN` | Punto de salida de los despachos confirmado por el negocio. Si no hay un punto físico y se usa solo un municipio (por ejemplo, `Cali, Valle del Cauca, Colombia`), la ruta será aproximada desde el área que Google asigne a ese municipio; no representa la ruta exacta desde un lugar real de despacho. |
 | `GOOGLE_MAPS_BROWSER_API_KEY` | Clave para Maps JavaScript API; es visible en el navegador y debe restringirse por dominio/referrer. |
 | `GOOGLE_MAPS_ROUTES_API_KEY` | Clave usada solo por el servidor para Routes API; restringe las API permitidas y, si la infraestructura lo permite, el origen de las solicitudes. |
 
 No publiques claves en Git ni las compartas por chat. La Demo Key permite prototipar con Maps JavaScript API y Routes API sin registrar facturación, con hasta 100 solicitudes diarias por API; Google indica que no está destinada a producción. Para el prototipo puedes usar la misma Demo Key en las dos variables, pero en producción configura claves propias con restricciones diferentes para navegador y servidor. Routes API en un proyecto de producción exige habilitar facturación; su SKU Essentials cuenta actualmente con una cuota mensual gratuita, y las solicitudes fuera de esa cuota pueden generar cargos. Supervisa las cuotas y alertas de facturación en Google Cloud. El checkout informa que se comparten con Google Maps la dirección, comuna, ciudad y código postal para generar la ruta; los detalles adicionales del domicilio no se transmiten. Si faltan las claves o el origen, el sitio muestra un error explícito en el seguimiento.
+
+Flores Cali trabaja únicamente por encargo y no cuenta con un local abierto al público. No uses una dirección inventada como origen de rutas. Si el negocio autoriza usar únicamente un municipio como origen aproximado, indícalo expresamente en `GOOGLE_MAPS_ORIGIN` (por ejemplo, `Cali, Valle del Cauca, Colombia`) y comunica que el trayecto es una estimación desde el área geográfica que Google asigne al municipio, no desde un punto real de despacho.
 
 Fuentes oficiales: [configurar Maps Demo Key](https://developers.google.com/maps/billing-and-pricing/demo-key-setup), [uso y facturación de Routes API](https://developers.google.com/maps/documentation/routes/usage-and-billing) y [precios de Google Maps Platform](https://mapsplatform.google.com/pricing/).
 

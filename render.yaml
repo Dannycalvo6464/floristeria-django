@@ -15,5 +15,7 @@ services:
         value: floristeria-django.onrender.com
       - key: DJANGO_CSRF_TRUSTED_ORIGINS
         value: https://floristeria-django.onrender.com
+      - key: GOOGLE_MAPS_ORIGIN
+        value: Cali, Valle del Cauca, Colombia
       - key: DATABASE_URL
         sync: false
