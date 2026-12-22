@@ -79,7 +79,7 @@ El seguimiento aparece desde que el pedido se marca como despachado. Es una ruta
 
 | Variable | Configuración |
 | --- | --- |
-| `GOOGLE_MAPS_ORIGIN` | Texto de origen incluido en el enlace. Como Flores Cali trabaja por encargo y no tiene un local abierto al público, se usa `Cali, Valle del Cauca, Colombia` como origen municipal aproximado, no como dirección real de despacho. |
+| `GOOGLE_MAPS_ORIGIN` | Opcional; texto de origen incluido en el enlace. Si se omite, se usa `Cali, Valle del Cauca, Colombia` como origen municipal aproximado, no como dirección real de despacho. |
 
 Al solicitar el pedido, el cliente autoriza compartir la dirección, comuna, ciudad y código postal con Google Maps cuando abra el enlace. Los detalles adicionales del domicilio no se incluyen en la ruta. El sitio no transmite esos datos a Google al cargar la página: primero solicita el enlace a su propio servidor y solo los envía a Google Maps cuando el cliente pulsa el botón. El endpoint de enlace mantiene las mismas comprobaciones de sesión, propiedad del pedido y estado despachado/entregado.
 
