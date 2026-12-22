@@ -1,21 +1,13 @@
-<section class="panel order-route" aria-labelledby="order-route-title">
+<section class="panel order-route" aria-labelledby="order-route-title" data-route-url="{% url 'ruta_entrega' solicitud.id %}">
     <div>
         <span class="eyebrow">Seguimiento de entrega</span>
         <h2 id="order-route-title">Ruta estimada</h2>
         <span class="order-route-badge">Trayecto aproximado · Sin GPS en vivo</span>
-        <p>La ruta se estima desde el municipio de salida configurado hasta tu dirección. Si no se conoce el punto exacto de despacho, el trayecto es aproximado y no representa la ubicación en vivo del mensajero.</p>
+        <p>El trayecto es aproximado: como no hay un local abierto al público, el origen corresponde al municipio configurado y no a una dirección real de despacho. Al abrir la ruta, Google Maps mostrará el tiempo estimado; no es seguimiento GPS en vivo.</p>
     </div>
-    {% if google_maps_browser_api_key %}
-        <p class="order-route-status" id="route-status-{{ solicitud.id }}" role="status" aria-live="polite">Cargando ruta estimada…</p>
-        <div
-            class="order-route-map"
-            id="route-map-{{ solicitud.id }}"
-            data-route-url="{% url 'ruta_entrega' solicitud.id %}"
-            data-map-key="{{ google_maps_browser_api_key }}"
-            role="region"
-            aria-label="Mapa de ruta estimada del pedido {{ solicitud.id }}"
-        ></div>
-    {% else %}
-        <p class="order-route-error" role="status">El mapa no está disponible: falta configurar la clave de Google Maps para el navegador.</p>
-    {% endif %}
+    <p class="order-route-status" role="status" aria-live="polite">Preparando el enlace seguro a la ruta…</p>
+    <a class="btn order-route-link" href="" target="_blank" rel="noopener noreferrer" hidden>
+        Abrir ruta y tiempo estimado en Google Maps
+    </a>
+    <noscript><p class="order-route-error">Activa JavaScript para preparar el enlace a la ruta.</p></noscript>
 </section>

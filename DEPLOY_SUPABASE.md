@@ -71,23 +71,21 @@ Desde **Administración → Inventario de flores**, un administrador puede busca
 
 La opción de checkout requiere una cuenta activa. Al enviarla, la dirección y el consentimiento quedan asociados a esa cuenta; se puede consultar el historial desde **Mis pedidos**. El flujo crea una solicitud pendiente, no procesa pagos ni garantiza inventario. No ejecutes `flush`, no borres tablas y no reemplaces `db.sqlite3`.
 
-## Entregas, cobertura y Google Maps (Sprint 5)
+## Entregas, cobertura y rutas sin facturación (Sprint 5)
 
 El checkout solo acepta entregas en Cali, Yumbo, Jamundí y Palmira. El pedido pasa por **Pendiente → En gestión → Despachado → Entregado**; solo se puede despachar después de confirmar el pago manualmente. Al confirmarlo, el sistema descuenta de forma transaccional las cantidades del inventario. Si se cancela antes del despacho, las existencias descontadas se reponen; el reembolso de un pago no se procesa en el sitio y debe gestionarse por separado. No se puede confirmar un pago cuando falta stock o un producto no tiene una fila administrable en el inventario.
 
-El seguimiento de ruta es estimado, no usa GPS en vivo. El mapa aparece desde que el pedido se marca como despachado y requiere la dirección real del punto de salida; no se asigna una dirección predeterminada. Añade estas variables a `.env` para probar localmente o al servicio web de Render para habilitarlo allí:
+El seguimiento aparece desde que el pedido se marca como despachado. Es una ruta estimada y no usa GPS en vivo. El sitio prepara un enlace oficial de indicaciones de Google Maps; el cliente debe pulsarlo para abrir la ruta y el tiempo estimado en la web o aplicación de Google Maps. Las Google Maps URLs no requieren clave de API ni habilitar la facturación de Google Maps Platform. La ruta y el tiempo se calculan fuera del sitio, por lo que no se muestra una polilínea ni un ETA dentro de la página.
 
 | Variable | Configuración |
 | --- | --- |
-| `GOOGLE_MAPS_ORIGIN` | Punto de salida de los despachos confirmado por el negocio. Si no hay un punto físico y se usa solo un municipio (por ejemplo, `Cali, Valle del Cauca, Colombia`), la ruta será aproximada desde el área que Google asigne a ese municipio; no representa la ruta exacta desde un lugar real de despacho. |
-| `GOOGLE_MAPS_BROWSER_API_KEY` | Clave para Maps JavaScript API; es visible en el navegador y debe restringirse por dominio/referrer. |
-| `GOOGLE_MAPS_ROUTES_API_KEY` | Clave usada solo por el servidor para Routes API; restringe las API permitidas y, si la infraestructura lo permite, el origen de las solicitudes. |
+| `GOOGLE_MAPS_ORIGIN` | Texto de origen incluido en el enlace. Como Flores Cali trabaja por encargo y no tiene un local abierto al público, se usa `Cali, Valle del Cauca, Colombia` como origen municipal aproximado, no como dirección real de despacho. |
 
-No publiques claves en Git ni las compartas por chat. La Demo Key permite prototipar con Maps JavaScript API y Routes API sin registrar facturación, con hasta 100 solicitudes diarias por API; Google indica que no está destinada a producción. Para el prototipo puedes usar la misma Demo Key en las dos variables, pero en producción configura claves propias con restricciones diferentes para navegador y servidor. Routes API en un proyecto de producción exige habilitar facturación; su SKU Essentials cuenta actualmente con una cuota mensual gratuita, y las solicitudes fuera de esa cuota pueden generar cargos. Supervisa las cuotas y alertas de facturación en Google Cloud. El checkout informa que se comparten con Google Maps la dirección, comuna, ciudad y código postal para generar la ruta; los detalles adicionales del domicilio no se transmiten. Si faltan las claves o el origen, el sitio muestra un error explícito en el seguimiento.
+Al solicitar el pedido, el cliente autoriza compartir la dirección, comuna, ciudad y código postal con Google Maps cuando abra el enlace. Los detalles adicionales del domicilio no se incluyen en la ruta. El sitio no transmite esos datos a Google al cargar la página: primero solicita el enlace a su propio servidor y solo los envía a Google Maps cuando el cliente pulsa el botón. El endpoint de enlace mantiene las mismas comprobaciones de sesión, propiedad del pedido y estado despachado/entregado.
 
-Flores Cali trabaja únicamente por encargo y no cuenta con un local abierto al público. No uses una dirección inventada como origen de rutas. Si el negocio autoriza usar únicamente un municipio como origen aproximado, indícalo expresamente en `GOOGLE_MAPS_ORIGIN` (por ejemplo, `Cali, Valle del Cauca, Colombia`) y comunica que el trayecto es una estimación desde el área geográfica que Google asigne al municipio, no desde un punto real de despacho.
+No se usan las API de Maps JavaScript, Routes ni Geocoding, y no se requieren `GOOGLE_MAPS_BROWSER_API_KEY` ni `GOOGLE_MAPS_ROUTES_API_KEY`. Si en el futuro se necesita mostrar el mapa y el tiempo dentro del sitio, eso requiere una implementación de API distinta, revisar sus términos y posiblemente activar facturación. No sustituyas el origen municipal por una dirección inventada.
 
-Fuentes oficiales: [configurar Maps Demo Key](https://developers.google.com/maps/billing-and-pricing/demo-key-setup), [uso y facturación de Routes API](https://developers.google.com/maps/documentation/routes/usage-and-billing) y [precios de Google Maps Platform](https://mapsplatform.google.com/pricing/).
+Fuente oficial: [Google Maps URLs: crean indicaciones sin una clave de API](https://developers.google.com/maps/documentation/urls/get-started).
 
 ## Documentos electrónicos DIAN
 

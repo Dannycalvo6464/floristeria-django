@@ -49,7 +49,7 @@ from .forms import (
     InventarioStockForm,
     PerfilUsuarioForm,
 )
-from .maps import GoogleMapsError, compute_route
+from .maps import MapsDirectionsError, build_maps_directions_url
 from .models import (
     TRANSICIONES_ESTADO_SOLICITUD,
     DetalleSolicitudPedido,
@@ -291,6 +291,26 @@ def inicio(request):
 
 
 def login_usuario(request):
+    usuario_sesion = Usuario.objects.filter(
+        id=request.session.get("usuario_id"),
+        activo=True,
+    ).first()
+    if usuario_sesion:
+        siguiente = (
+            request.POST.get("next", "")
+            if request.method == "POST"
+            else request.GET.get("next", "")
+        )
+        if siguiente and url_has_allowed_host_and_scheme(
+            siguiente,
+            allowed_hosts={request.get_host()},
+            require_https=request.is_secure(),
+        ):
+            return redirect(siguiente)
+        if usuario_sesion.tipo in {"Admin", "Administrador"}:
+            return redirect("panel_admin")
+        return redirect("panel_usuario")
+
     mensaje = ""
     siguiente = (
         request.POST.get("next", "")
@@ -1213,14 +1233,13 @@ def ruta_entrega(request, solicitud_id):
         f"{solicitud.codigo_postal}, Colombia"
     )
     try:
-        ruta = compute_route(
+        directions_url = build_maps_directions_url(
             settings.GOOGLE_MAPS_ORIGIN,
             destino,
-            settings.GOOGLE_MAPS_ROUTES_API_KEY,
         )
-    except GoogleMapsError as error:
+    except MapsDirectionsError as error:
         return JsonResponse({"error": str(error)}, status=503)
-    return JsonResponse(ruta)
+    return JsonResponse({"directions_url": directions_url})
 
 
 def _solicitud_para_vista(solicitud):

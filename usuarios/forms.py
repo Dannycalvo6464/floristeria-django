@@ -338,7 +338,7 @@ class DireccionEntregaForm(forms.Form):
         label=(
             'Autorizo usar estos datos para gestionar y entregar el pedido, '
             'incluido compartir la dirección, comuna, ciudad y código postal con '
-            'Google Maps para calcular y mostrar la ruta estimada.'
+            'Google Maps cuando abra el enlace de la ruta estimada.'
         ),
         required=True,
         error_messages={

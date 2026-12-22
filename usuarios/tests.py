@@ -4,7 +4,8 @@ from io import StringIO
 from decimal import Decimal
 from types import SimpleNamespace
 from urllib.error import HTTPError
-from unittest.mock import MagicMock, patch
+from urllib.parse import parse_qs, urlparse
+from unittest.mock import patch
 
 from django.contrib.auth.hashers import check_password, identify_hasher
 from django.core import mail
@@ -14,7 +15,7 @@ from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
 from usuarios.catalog import PRODUCTOS_FLORES_CALI
-from usuarios.maps import GoogleMapsError, compute_route
+from usuarios.maps import MapsDirectionsError, build_maps_directions_url
 from usuarios.models import (
     DetalleSolicitudPedido,
     DocumentoDIAN,
@@ -122,6 +123,16 @@ class UsuarioRoutesTest(TestCase):
         )
 
         self.assertRedirects(response, reverse('panel_usuario'))
+
+    def test_usuario_autenticado_no_ve_login_y_se_redirige_a_next_valido(self):
+        self._login_como()
+
+        response = self.client.get(
+            reverse('login'),
+            {'next': reverse('mis_pedidos')},
+        )
+
+        self.assertRedirects(response, reverse('mis_pedidos'))
 
     def test_login_informa_cuando_la_cuenta_esta_inactiva(self):
         Usuario.objects.create(
@@ -302,7 +313,11 @@ class UsuarioRoutesTest(TestCase):
         self.assertContains(checkout_response, 'Código postal')
         self.assertContains(checkout_response, 'Comuna')
         self.assertContains(checkout_response, 'Detalles adicionales (opcional)')
-        self.assertContains(checkout_response, 'compartir la dirección, comuna, ciudad y código postal con Google Maps')
+        self.assertContains(
+            checkout_response,
+            'compartir la dirección, comuna, ciudad y código postal con '
+            'Google Maps cuando abra el enlace de la ruta estimada',
+        )
         self.assertContains(checkout_response, 'Unidad, torre, casa')
 
         response = self.client.post(
@@ -344,6 +359,11 @@ class UsuarioRoutesTest(TestCase):
         history = self.client.get(reverse('mis_pedidos'))
         self.assertContains(history, f'Solicitud #{solicitud.pk}')
         self.assertContains(history, 'Pendiente de revisión')
+        self.assertContains(
+            history,
+            'El mapa y el tiempo estimado estarán disponibles cuando se despache tu pedido.',
+        )
+        self.assertNotContains(history, 'order-route-link')
 
     def test_checkout_rechaza_datos_invalidos_y_conserva_el_carrito(self):
         self._login_como()
@@ -818,7 +838,7 @@ class UsuarioRoutesTest(TestCase):
         self.assertContains(response, 'aria-label="Categorías del catálogo"')
         self.assertContains(response, 'Explorar categorías')
         self.assertContains(response, 'Arreglos disponibles')
-        self.assertEqual(response.context['resultados_count'], 7)
+        self.assertEqual(response.context['resultados_count'], 8)
 
     def test_inicio_refleja_precio_stock_e_imagen_del_inventario(self):
         flor = Flor.objects.get(slug='bouquet-hortensias-lirios')
@@ -860,7 +880,7 @@ class UsuarioRoutesTest(TestCase):
         )
         self.assertEqual(
             Flor.objects.filter(slug__in=slugs, activo=False).count(),
-            20,
+            19,
         )
 
         response = self.client.get(reverse('catalogo'))
@@ -897,6 +917,7 @@ class UsuarioRoutesTest(TestCase):
                 'cofre-rosas-chocolates',
                 'hortensias-rosas-chocolates',
                 'rosa-roja',
+                'rosa',
             },
         )
 
@@ -1130,7 +1151,7 @@ class InventarioRoutesTest(TestCase):
                 'girasol',
                 'heliconia-rostrata',
             )
-        ).update(activo=True)
+        ).update(activo=True, cantidad=0)
         self.admin = Usuario.objects.create(
             nombre='Admin',
             correo='admin@flores.com',
@@ -1216,7 +1237,7 @@ class InventarioRoutesTest(TestCase):
         self.assertEqual(flores.exclude(imagen_credito='').count(), 20)
         self.assertEqual(flores.exclude(imagen_fuente='').count(), 20)
         response = self.client.get(reverse('catalogo'))
-        self.assertEqual(response.content.count(b'class="image-credit"'), 20)
+        self.assertEqual(response.content.count(b'class="image-credit"'), 21)
         self.assertContains(response, 'Rosa Blanca')
         self.assertContains(response, 'Clavel Rojo')
         self.assertContains(response, 'Astromelia Surtida')
@@ -1779,11 +1800,8 @@ class DocumentoDIANWorkflowTest(TestCase):
 
     @override_settings(
         GOOGLE_MAPS_ORIGIN='Floristería, Cali, Colombia',
-        GOOGLE_MAPS_ROUTES_API_KEY='server-test-key',
-        GOOGLE_MAPS_BROWSER_API_KEY='browser-test-key',
     )
-    @patch('usuarios.views.compute_route')
-    def test_cliente_consulta_ruta_solo_despues_del_despacho(self, compute_route_mock):
+    def test_cliente_consulta_ruta_solo_despues_del_despacho(self):
         self._login(self.client, self.cliente)
         self.solicitud.detalles_domicilio = 'Torre privada 502'
         self.solicitud.save(update_fields=('detalles_domicilio',))
@@ -1792,7 +1810,6 @@ class DocumentoDIANWorkflowTest(TestCase):
         unavailable = self.client.get(url)
 
         self.assertEqual(unavailable.status_code, 409)
-        compute_route_mock.assert_not_called()
         self.solicitud.estado = SolicitudPedido.Estado.DESPACHADO
         self.solicitud.save(update_fields=('estado',))
         page = self.client.get(
@@ -1801,25 +1818,25 @@ class DocumentoDIANWorkflowTest(TestCase):
                 kwargs={'solicitud_id': self.solicitud.pk},
             )
         )
-        self.assertContains(page, 'data-map-key="browser-test-key"')
-        self.assertContains(page, 'el trayecto es aproximado')
-        self.assertContains(page, 'no representa la ubicación en vivo')
-        compute_route_mock.return_value = {
-            'encoded_polyline': 'abc',
-            'distance_meters': 12000,
-            'duration_seconds': 1800,
-        }
+        self.assertContains(page, 'order-route-link')
+        self.assertContains(page, 'El trayecto es aproximado')
+        self.assertContains(page, 'no es seguimiento GPS en vivo')
+        history = self.client.get(reverse('mis_pedidos'))
+        self.assertContains(history, 'order-route-link')
+        self.assertContains(history, 'Abrir ruta y tiempo estimado en Google Maps')
 
         response = self.client.get(url)
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()['distance_meters'], 12000)
-        compute_route_mock.assert_called_once()
-        origin, destination, key = compute_route_mock.call_args.args
-        self.assertEqual(origin, 'Floristería, Cali, Colombia')
-        self.assertEqual(key, 'server-test-key')
-        self.assertIn('Calle 5 # 10-20', destination)
-        self.assertNotIn('Torre privada 502', destination)
+        directions_url = response.json()['directions_url']
+        parsed_url = urlparse(directions_url)
+        query = parse_qs(parsed_url.query)
+        self.assertEqual(parsed_url.scheme, 'https')
+        self.assertEqual(parsed_url.netloc, 'www.google.com')
+        self.assertEqual(query['origin'], ['Floristería, Cali, Colombia'])
+        self.assertIn('Calle 5 # 10-20', query['destination'][0])
+        self.assertNotIn('Torre privada 502', query['destination'][0])
+        self.assertEqual(query['travelmode'], ['driving'])
 
     def test_cliente_no_consulta_ruta_de_otro_usuario(self):
         otro_cliente = Usuario.objects.create(
@@ -1964,77 +1981,60 @@ class DocumentoDIANWorkflowTest(TestCase):
         self.assertIsNone(self.solicitud.pago_confirmado_en)
 
 
-class GoogleMapsServiceTest(TestCase):
-    @patch('usuarios.maps.urlopen')
-    def test_compute_route_envia_direccion_y_parsea_respuesta(self, urlopen_mock):
-        response = MagicMock()
-        response.__enter__.return_value = response
-        response.read.return_value = json.dumps(
-            {
-                'routes': [
-                    {
-                        'distanceMeters': 1234,
-                        'duration': '61.5s',
-                        'polyline': {'encodedPolyline': 'encoded-route'},
-                    }
-                ]
-            }
-        ).encode()
-        urlopen_mock.return_value = response
+class MapsDirectionsUrlTest(TestCase):
+    def test_build_maps_directions_url_encodes_directions_without_api_key(self):
+        directions_url = build_maps_directions_url(
+            'Cali, Valle del Cauca, Colombia',
+            'Calle 5 # 10-20, Comuna 19, Cali, 760001, Colombia',
+        )
 
-        route = compute_route('Origen real', 'Dirección destino', 'demo+key')
-
+        parsed_url = urlparse(directions_url)
+        query = parse_qs(parsed_url.query)
+        self.assertEqual(parsed_url.scheme, 'https')
+        self.assertEqual(parsed_url.netloc, 'www.google.com')
+        self.assertEqual(parsed_url.path, '/maps/dir/')
+        self.assertEqual(query['api'], ['1'])
+        self.assertEqual(query['origin'], ['Cali, Valle del Cauca, Colombia'])
         self.assertEqual(
-            route,
-            {
-                'encoded_polyline': 'encoded-route',
-                'distance_meters': 1234,
-                'duration_seconds': 62,
-            },
+            query['destination'],
+            ['Calle 5 # 10-20, Comuna 19, Cali, 760001, Colombia'],
         )
-        request = urlopen_mock.call_args.args[0]
-        self.assertEqual(request.get_method(), 'POST')
-        self.assertEqual(request.get_header('X-goog-api-key'), 'demo+key')
-        self.assertNotIn('demo+key', request.full_url)
-        self.assertEqual(
-            json.loads(request.data)['destination']['address'],
-            'Dirección destino',
-        )
+        self.assertEqual(query['travelmode'], ['driving'])
+        self.assertNotIn('key=', directions_url)
 
-    @patch('usuarios.maps.urlopen')
-    def test_compute_route_reporta_respuestas_sin_rutas(self, urlopen_mock):
-        response = MagicMock()
-        response.__enter__.return_value = response
-        response.read.return_value = json.dumps({'routes': []}).encode()
-        urlopen_mock.return_value = response
+    def test_build_maps_directions_url_rejects_missing_origin_or_destination(self):
+        with self.assertRaisesMessage(
+            MapsDirectionsError,
+            'Falta configurar el origen aproximado de la ruta.',
+        ):
+            build_maps_directions_url('', 'Destino')
 
-        with self.assertRaisesMessage(GoogleMapsError, 'no encontró una ruta'):
-            compute_route('Origen', 'Destino', 'key')
+        with self.assertRaisesMessage(
+            MapsDirectionsError,
+            'Falta la dirección de destino para la ruta.',
+        ):
+            build_maps_directions_url('Origen', ' ')
 
-    @patch('usuarios.maps.urlopen')
-    def test_compute_route_rechaza_una_estructura_de_ruta_invalida(self, urlopen_mock):
-        response = MagicMock()
-        response.__enter__.return_value = response
-        response.read.return_value = json.dumps({'routes': [None]}).encode()
-        urlopen_mock.return_value = response
 
-        with self.assertRaisesMessage(GoogleMapsError, 'datos incompletos'):
-            compute_route('Origen', 'Destino', 'key')
+class RenderCatalogProductsTest(TestCase):
+    def test_render_products_are_active_with_confirmed_inventory_and_visible(self):
+        astromelia = Flor.objects.get(slug='astromelia-blanca')
+        rosa = Flor.objects.get(slug='rosa')
 
-    @patch('usuarios.maps.urlopen')
-    def test_compute_route_muestra_error_http_sin_exponer_la_clave(self, urlopen_mock):
-        urlopen_mock.side_effect = HTTPError(
-            'https://maps.example',
-            403,
-            'Forbidden',
-            {},
-            None,
-        )
+        self.assertTrue(astromelia.activo)
+        self.assertEqual(astromelia.nombre, 'Blanca Astromelia')
+        self.assertEqual(astromelia.precio, Decimal('10000.00'))
+        self.assertEqual(astromelia.cantidad, 10)
+        self.assertEqual(rosa.categoria, 'Lirio')
+        self.assertEqual(rosa.precio, Decimal('13000.00'))
+        self.assertEqual(rosa.cantidad, 10)
 
-        with self.assertRaisesMessage(GoogleMapsError, 'HTTP 403'):
-            compute_route('Origen', 'Destino', 'private-key')
+        response = self.client.get(reverse('catalogo'))
 
-        self.assertNotIn('private-key', str(urlopen_mock.side_effect))
+        self.assertContains(response, 'Blanca Astromelia')
+        self.assertContains(response, 'Rosa')
+        self.assertContains(response, '$10.000')
+        self.assertContains(response, '$13.000')
 
 
 class CreateAdminCommandTest(TestCase):

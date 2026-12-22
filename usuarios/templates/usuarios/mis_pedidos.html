@@ -16,7 +16,12 @@
                         </div>
                         <span class="order-status-badge">{{ solicitud.estado }}</span>
                     </div>
-                        {% include "usuarios/fragmentos_seguimiento_pedido.html" with solicitud=solicitud compacto=True %}
+                    {% include "usuarios/fragmentos_seguimiento_pedido.html" with solicitud=solicitud compacto=True %}
+                    {% if solicitud.estado_codigo == "despachado" or solicitud.estado_codigo == "entregado" %}
+                        {% include "usuarios/fragmentos_ruta_pedido.html" with solicitud=solicitud %}
+                    {% elif solicitud.estado_codigo == "pendiente" or solicitud.estado_codigo == "contactado" %}
+                        <p class="order-route-status">El mapa y el tiempo estimado estarán disponibles cuando se despache tu pedido.</p>
+                    {% endif %}
                     <ul class="checkout-product-list">
                         {% for producto in solicitud.productos %}
                             <li>
@@ -44,5 +49,11 @@
             <h2>Aún no hay pedidos para mostrar</h2>
             <a class="btn" href="{% url 'catalogo' %}">Explorar el catálogo</a>
         </section>
+    {% endif %}
+{% endblock %}
+
+{% block extra_scripts %}
+    {% if solicitudes %}
+        {% include "usuarios/fragmentos_ruta_scripts.html" %}
     {% endif %}
 {% endblock %}

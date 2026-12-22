@@ -53,6 +53,6 @@
 
 {% block extra_scripts %}
     {% if solicitud.estado_codigo == "despachado" or solicitud.estado_codigo == "entregado" %}
-        {% include "usuarios/fragmentos_mapa_scripts.html" %}
+        {% include "usuarios/fragmentos_ruta_scripts.html" %}
     {% endif %}
 {% endblock %}
