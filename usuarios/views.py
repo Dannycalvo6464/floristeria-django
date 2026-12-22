@@ -1140,20 +1140,106 @@ def finalizar_pedido(request):
 
 
 @_session_required()
+@require_http_methods(["GET", "POST"])
 def confirmacion_pedido(request, solicitud_id):
-    solicitud = get_object_or_404(
-        SolicitudPedido.objects.prefetch_related(
-            "productos",
-            "documentos_tributarios",
-        ),
-        pk=solicitud_id,
-        usuario=request.current_usuario,
+    usuario = request.current_usuario
+    solicitud_query = SolicitudPedido.objects.prefetch_related(
+        "productos",
+        "documentos_tributarios",
     )
+    solicitud = get_object_or_404(
+        solicitud_query,
+        pk=solicitud_id,
+        usuario=usuario,
+    )
+    puede_editar_entrega = (
+        usuario.tipo not in {"Admin", "Administrador"}
+        and solicitud.estado
+        in {
+            SolicitudPedido.Estado.PENDIENTE,
+            SolicitudPedido.Estado.CONTACTADO,
+        }
+    )
+    form = None
+    if request.method == "POST":
+        if usuario.tipo in {"Admin", "Administrador"}:
+            return HttpResponseForbidden(
+                "Solo el cliente puede actualizar los datos de entrega."
+            )
+        with transaction.atomic():
+            solicitud = get_object_or_404(
+                SolicitudPedido.objects.select_for_update().prefetch_related(
+                    "productos",
+                    "documentos_tributarios",
+                ),
+                pk=solicitud_id,
+                usuario=usuario,
+            )
+            if solicitud.estado not in {
+                SolicitudPedido.Estado.PENDIENTE,
+                SolicitudPedido.Estado.CONTACTADO,
+            }:
+                messages.error(
+                    request,
+                    "Los datos de entrega ya no se pueden cambiar después del despacho.",
+                )
+                return redirect(
+                    "confirmacion_pedido",
+                    solicitud_id=solicitud.pk,
+                )
+            form = DireccionPedidoForm(request.POST)
+            if form.is_valid():
+                campos_actualizados = []
+                for campo in (
+                    "direccion",
+                    "codigo_postal",
+                    "ciudad",
+                    "comuna",
+                    "detalles_domicilio",
+                    "url_ruta_google_maps",
+                ):
+                    nuevo_valor = form.cleaned_data[campo]
+                    if getattr(solicitud, campo) != nuevo_valor:
+                        setattr(solicitud, campo, nuevo_valor)
+                        campos_actualizados.append(campo)
+                if not solicitud.datos_autorizados:
+                    solicitud.datos_autorizados = True
+                    campos_actualizados.append("datos_autorizados")
+                if campos_actualizados:
+                    solicitud.save(update_fields=tuple(campos_actualizados))
+                    logger.info(
+                        "Customer %s updated delivery data for order %s",
+                        usuario.pk,
+                        solicitud.pk,
+                    )
+                messages.success(
+                    request,
+                    f"Los datos de entrega de la solicitud #{solicitud.pk} fueron actualizados.",
+                )
+                return redirect(
+                    "confirmacion_pedido",
+                    solicitud_id=solicitud.pk,
+                )
+    elif puede_editar_entrega:
+        form = DireccionPedidoForm(
+            initial={
+                "direccion": solicitud.direccion,
+                "codigo_postal": solicitud.codigo_postal,
+                "ciudad": solicitud.ciudad,
+                "comuna": solicitud.comuna,
+                "detalles_domicilio": solicitud.detalles_domicilio,
+                "url_ruta_google_maps": solicitud.url_ruta_google_maps,
+                "acepta_uso_datos": solicitud.datos_autorizados,
+            }
+        )
+
     return render(
         request,
         "usuarios/confirmacion_pedido.html",
         {
             "solicitud": _solicitud_para_vista(solicitud),
+            "form": form,
+            "puede_editar_entrega": puede_editar_entrega,
         },
     )
 
@@ -1347,53 +1433,17 @@ def detalle_pedido_admin(request, solicitud_id):
         ),
         pk=solicitud_id,
     )
-    actualizar_direccion = (
+    if (
         request.method == "POST"
         and request.POST.get("accion") == "actualizar_direccion"
-    )
-    form = EstadoSolicitudPedidoForm(
-        None if actualizar_direccion else request.POST or None,
-        instance=solicitud,
-    )
-    direccion_form = DireccionPedidoForm(
-        request.POST if actualizar_direccion else None,
-        initial={
-            "direccion": solicitud.direccion,
-            "url_ruta_google_maps": solicitud.url_ruta_google_maps,
-        },
-    )
-    if actualizar_direccion and direccion_form.is_valid():
-        with transaction.atomic():
-            solicitud = get_object_or_404(
-                SolicitudPedido.objects.select_for_update(),
-                pk=solicitud_id,
-            )
-            nueva_direccion = direccion_form.cleaned_data["direccion"]
-            nueva_url_ruta = direccion_form.cleaned_data["url_ruta_google_maps"]
-            campos_actualizados = []
-            if solicitud.direccion != nueva_direccion:
-                solicitud.direccion = nueva_direccion
-                campos_actualizados.append("direccion")
-            if solicitud.url_ruta_google_maps != nueva_url_ruta:
-                solicitud.url_ruta_google_maps = nueva_url_ruta
-                campos_actualizados.append("url_ruta_google_maps")
-
-            if campos_actualizados:
-                solicitud.save(update_fields=tuple(campos_actualizados))
-                logger.info(
-                    "Administrator %s updated delivery route data for order %s",
-                    request.current_usuario.pk,
-                    solicitud.pk,
-                )
-                messages.success(
-                    request,
-                    f"Datos de ruta del pedido #{solicitud.pk} actualizados. "
-                    "El estado y el pago no se modificaron.",
-                )
-            else:
-                messages.info(request, "Los datos de ruta del pedido ya coinciden.")
+    ):
+        messages.error(
+            request,
+            "Solo el cliente puede cambiar los datos de entrega desde su solicitud.",
+        )
         return redirect("admin_detalle_pedido", solicitud_id=solicitud.pk)
-    if request.method == "POST" and not actualizar_direccion and form.is_valid():
+    form = EstadoSolicitudPedidoForm(request.POST or None, instance=solicitud)
+    if request.method == "POST" and form.is_valid():
         nuevo_estado = form.cleaned_data["estado"]
         with transaction.atomic():
             solicitud = get_object_or_404(
@@ -1465,7 +1515,6 @@ def detalle_pedido_admin(request, solicitud_id):
                 ),
             },
             "form": form,
-            "direccion_form": direccion_form,
         },
     )
 

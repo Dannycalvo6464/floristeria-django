@@ -233,46 +233,6 @@ class EstadoSolicitudPedidoForm(forms.ModelForm):
         ]
 
 
-class DireccionPedidoForm(forms.Form):
-    direccion = forms.CharField(
-        label='Dirección de entrega',
-        max_length=200,
-        widget=forms.TextInput(
-            attrs={
-                'autocomplete': 'street-address',
-                'placeholder': 'Calle, carrera, número y barrio',
-            }
-        ),
-        error_messages={'required': 'Ingresa la dirección correcta.'},
-    )
-    url_ruta_google_maps = forms.CharField(
-        label='Enlace de Google Maps con el pin exacto (opcional)',
-        max_length=2000,
-        required=False,
-        help_text=(
-            'Pega el enlace de indicaciones compartido desde Google Maps. '
-            'Si lo dejas vacío, la ruta se calcula con la dirección escrita.'
-        ),
-        widget=forms.URLInput(attrs={'autocomplete': 'url'}),
-    )
-    confirmar_actualizacion = forms.BooleanField(
-        label='Confirmo que esta es la dirección correcta para el pedido.',
-        required=True,
-        error_messages={
-            'required': 'Confirma la dirección antes de actualizar el pedido.',
-        },
-    )
-
-    def clean_url_ruta_google_maps(self):
-        url = self.cleaned_data.get('url_ruta_google_maps', '')
-        if not url:
-            return ''
-        try:
-            return validate_google_maps_directions_url(url)
-        except MapsDirectionsError as error:
-            raise forms.ValidationError(str(error)) from error
-
-
 class ConfirmacionPagoForm(forms.Form):
     confirmo_pago = forms.BooleanField(
         label='Confirmo que verifiqué la recepción efectiva del pago.',
@@ -389,3 +349,32 @@ class DireccionEntregaForm(forms.Form):
             )
         },
     )
+
+
+class DireccionPedidoForm(DireccionEntregaForm):
+    url_ruta_google_maps = forms.CharField(
+        label='Enlace de Google Maps con el pin exacto (opcional)',
+        max_length=2000,
+        required=False,
+        help_text=(
+            'Pega el enlace de indicaciones compartido desde Google Maps. '
+            'Si lo dejas vacío, la ruta se calcula con la dirección escrita.'
+        ),
+        widget=forms.URLInput(attrs={'autocomplete': 'url'}),
+    )
+    confirmar_actualizacion = forms.BooleanField(
+        label='Confirmo que estos son los datos correctos para la entrega.',
+        required=True,
+        error_messages={
+            'required': 'Confirma los datos antes de actualizar el pedido.',
+        },
+    )
+
+    def clean_url_ruta_google_maps(self):
+        url = self.cleaned_data.get('url_ruta_google_maps', '')
+        if not url:
+            return ''
+        try:
+            return validate_google_maps_directions_url(url)
+        except MapsDirectionsError as error:
+            raise forms.ValidationError(str(error)) from error

@@ -17,30 +17,6 @@
                 Código postal {{ solicitud.codigo_postal }}
                 {% if solicitud.detalles_domicilio %}<br>{{ solicitud.detalles_domicilio }}{% endif %}
             </address>
-            <form method="post" class="order-address-edit-form">
-                {% csrf_token %}
-                <input type="hidden" name="accion" value="actualizar_direccion">
-                <div class="form-field">
-                    {{ direccion_form.direccion.label_tag }}
-                    {{ direccion_form.direccion }}
-                    {% for error in direccion_form.direccion.errors %}<p class="error-text" role="alert">{{ error }}</p>{% endfor %}
-                </div>
-                <div class="form-field">
-                    {{ direccion_form.url_ruta_google_maps.label_tag }}
-                    {{ direccion_form.url_ruta_google_maps }}
-                    {% if direccion_form.url_ruta_google_maps.help_text %}<p class="help-text">{{ direccion_form.url_ruta_google_maps.help_text }}</p>{% endif %}
-                    {% for error in direccion_form.url_ruta_google_maps.errors %}<p class="error-text" role="alert">{{ error }}</p>{% endfor %}
-                </div>
-                <div class="form-field">
-                    <label>
-                        {{ direccion_form.confirmar_actualizacion }}
-                        {{ direccion_form.confirmar_actualizacion.label }}
-                    </label>
-                    {% for error in direccion_form.confirmar_actualizacion.errors %}<p class="error-text" role="alert">{{ error }}</p>{% endfor %}
-                </div>
-                <p class="help-text">Solo cambia la dirección; la comuna, ciudad, código postal, estado y pago se conservan.</p>
-                <button class="btn btn-secondary" type="submit">Actualizar dirección de entrega</button>
-            </form>
         </section>
         <section class="panel order-receipt-section">
             <h2>Productos solicitados</h2>

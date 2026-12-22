@@ -83,7 +83,7 @@ El seguimiento aparece desde que el pedido se marca como despachado. Es una ruta
 
 Al solicitar el pedido, el cliente autoriza compartir la dirección, comuna, ciudad y código postal con Google Maps cuando abra el enlace. Los detalles adicionales del domicilio no se incluyen en la ruta. El sitio no transmite esos datos a Google al cargar la página: primero solicita el enlace a su propio servidor y solo los envía a Google Maps cuando el cliente pulsa el botón. El endpoint de enlace mantiene las mismas comprobaciones de sesión, propiedad del pedido y estado despachado/entregado.
 
-Si Google Maps interpreta de forma ambigua una dirección escrita, un administrador puede pegar en el detalle del pedido un enlace de indicaciones HTTPS compartido desde `www.google.com/maps/dir/`. Ese enlace se conserva para el pedido y se usa en lugar de volver a geocodificar el texto.
+Si Google Maps interpreta de forma ambigua una dirección escrita, el cliente puede guardar en el detalle de su solicitud un enlace de indicaciones HTTPS compartido desde `www.google.com/maps/dir/` mientras el pedido no se haya despachado. El enlace se conserva para el pedido y se usa en lugar de volver a geocodificar el texto. Cuando el pedido queda despachado, el cliente puede abrir la ruta desde “Mis pedidos” o desde el detalle de la solicitud; los datos de entrega quedan bloqueados.
 
 No se usan las API de Maps JavaScript, Routes ni Geocoding, y no se requieren `GOOGLE_MAPS_BROWSER_API_KEY` ni `GOOGLE_MAPS_ROUTES_API_KEY`. Si en el futuro se necesita mostrar el mapa y el tiempo dentro del sitio, eso requiere una implementación de API distinta, revisar sus términos y posiblemente activar facturación. No sustituyas el origen municipal por una dirección inventada.
 

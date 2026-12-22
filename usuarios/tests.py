@@ -1736,86 +1736,149 @@ class DocumentoDIANWorkflowTest(TestCase):
         self.flor.refresh_from_db()
         self.assertEqual(self.flor.cantidad, 8)
 
-    def test_admin_corrige_direccion_sin_modificar_estado_pago_ni_otros_datos(self):
+    def test_admin_no_puede_editar_datos_de_entrega(self):
         self._login(self.client, self.admin)
-        self.solicitud.estado = SolicitudPedido.Estado.DESPACHADO
-        self.solicitud.save(update_fields=('estado',))
         detail_url = reverse(
             'admin_detalle_pedido',
             kwargs={'solicitud_id': self.solicitud.pk},
         )
+        response = self.client.get(detail_url)
+        self.assertNotContains(response, 'order-address-edit-form')
+
+        response = self.client.post(
+            detail_url,
+            {
+                'accion': 'actualizar_direccion',
+                'direccion': 'Cra. 6 Nte. #51N76',
+                'url_ruta_google_maps': (
+                    'https://www.google.com/maps/dir/Origin/Destination/'
+                    '@3.45,-76.53,15z/data=!3m1!4b1?entry=ttu'
+                ),
+                'confirmar_actualizacion': 'on',
+            },
+            follow=True,
+        )
+        self.assertContains(response, 'Solo el cliente puede cambiar')
+        self.solicitud.refresh_from_db()
+        self.assertEqual(self.solicitud.direccion, 'Calle 5 # 10-20')
+        self.assertEqual(self.solicitud.url_ruta_google_maps, '')
+        self.assertEqual(self.solicitud.comuna, '19')
+        self.assertEqual(self.solicitud.ciudad, 'Cali')
+        self.assertEqual(self.solicitud.codigo_postal, '760001')
+        self.assertIsNone(self.solicitud.pago_confirmado_en)
+
+        solicitud_admin = SolicitudPedido.objects.create(
+            usuario=self.admin,
+            direccion='Calle 5 # 10-20',
+            codigo_postal='760001',
+            ciudad='Cali',
+            comuna='19',
+            datos_autorizados=True,
+            total_referencia=Decimal('24000.00'),
+        )
+        self.assertEqual(
+            self.client.post(
+                reverse(
+                    'confirmacion_pedido',
+                    kwargs={'solicitud_id': solicitud_admin.pk},
+                ),
+                {'direccion': 'Otra dirección'},
+            ).status_code,
+            403,
+        )
+
+    def test_cliente_actualiza_datos_de_entrega_antes_del_despacho(self):
+        self._login(self.client, self.cliente)
+        detail_url = reverse(
+            'confirmacion_pedido',
+            kwargs={'solicitud_id': self.solicitud.pk},
+        )
+        response = self.client.get(detail_url)
+        self.assertContains(response, 'order-address-edit-form')
+
         update_data = {
-            'accion': 'actualizar_direccion',
-            'direccion': 'Cra. 6 Nte. #51N76',
+            'direccion': 'Carrera 6 Norte #51n76',
+            'codigo_postal': '700003',
+            'ciudad': 'Cali',
+            'comuna': '4',
+            'detalles_domicilio': 'Casa 12',
             'url_ruta_google_maps': (
                 'https://www.google.com/maps/dir/Origin/Destination/'
                 '@3.45,-76.53,15z/data=!3m1!4b1?entry=ttu'
             ),
+            'acepta_uso_datos': 'on',
             'confirmar_actualizacion': 'on',
         }
-
         invalid_response = self.client.post(
-            detail_url,
-            {**update_data, 'confirmar_actualizacion': ''},
-        )
-        self.assertEqual(invalid_response.status_code, 200)
-        self.solicitud.refresh_from_db()
-        self.assertEqual(self.solicitud.direccion, 'Calle 5 # 10-20')
-
-        invalid_url_response = self.client.post(
             detail_url,
             {
                 **update_data,
                 'url_ruta_google_maps': 'https://example.com/maps/dir/Destination',
             },
         )
-        self.assertEqual(invalid_url_response.status_code, 200)
-        self.assertTrue(
-            invalid_url_response.context['direccion_form'].errors[
-                'url_ruta_google_maps'
-            ]
+        self.assertEqual(invalid_response.status_code, 200)
+        self.solicitud.refresh_from_db()
+        self.assertEqual(self.solicitud.direccion, 'Calle 5 # 10-20')
+
+        response = self.client.post(
+            detail_url,
+            update_data,
         )
-
-        response = self.client.post(detail_url, update_data)
-
         self.assertRedirects(response, detail_url)
         self.solicitud.refresh_from_db()
-        self.assertEqual(self.solicitud.direccion, 'Cra. 6 Nte. #51N76')
+        self.assertEqual(self.solicitud.direccion, 'Carrera 6 Norte #51n76')
+        self.assertEqual(self.solicitud.codigo_postal, '700003')
+        self.assertEqual(self.solicitud.comuna, '4')
+        self.assertEqual(self.solicitud.detalles_domicilio, 'Casa 12')
         self.assertEqual(
             self.solicitud.url_ruta_google_maps,
             update_data['url_ruta_google_maps'],
         )
-        self.assertEqual(self.solicitud.comuna, '19')
-        self.assertEqual(self.solicitud.ciudad, 'Cali')
-        self.assertEqual(self.solicitud.codigo_postal, '760001')
-        self.assertEqual(self.solicitud.estado, SolicitudPedido.Estado.DESPACHADO)
-        self.assertIsNone(self.solicitud.pago_confirmado_en)
+        self.assertTrue(self.solicitud.datos_autorizados)
 
-        with override_settings(GOOGLE_MAPS_ORIGIN='Cali, Valle del Cauca, Colombia'):
-            route_response = self.client.get(
-                reverse('ruta_entrega', kwargs={'solicitud_id': self.solicitud.pk})
-            )
+        self.solicitud.estado = SolicitudPedido.Estado.DESPACHADO
+        self.solicitud.save(update_fields=('estado',))
+        locked_response = self.client.post(
+            detail_url,
+            {**update_data, 'direccion': 'Otra dirección'},
+            follow=True,
+        )
+        self.assertContains(
+            locked_response,
+            'Los datos de entrega ya no se pueden cambiar después del despacho.',
+        )
+        self.solicitud.refresh_from_db()
+        self.assertEqual(self.solicitud.direccion, 'Carrera 6 Norte #51n76')
+        route_response = self.client.get(
+            reverse('ruta_entrega', kwargs={'solicitud_id': self.solicitud.pk})
+        )
         self.assertEqual(route_response.status_code, 200)
         self.assertEqual(
             route_response.json()['directions_url'],
             update_data['url_ruta_google_maps'],
         )
+        dispatched_page = self.client.get(detail_url)
+        self.assertContains(dispatched_page, 'Abrir ruta y tiempo estimado en Google Maps')
+        self.assertNotContains(dispatched_page, 'order-address-edit-form')
 
-    def test_cliente_no_puede_corregir_direccion_del_pedido(self):
-        self._login(self.client, self.cliente)
+    def test_cliente_no_puede_actualizar_entrega_de_otro_cliente(self):
+        otro_cliente = Usuario.objects.create(
+            nombre='Otro cliente',
+            correo='otro-cliente@flores.com',
+            contrasena='legacy',
+            tipo='Usuario',
+        )
+        self._login(self.client, otro_cliente)
+
         response = self.client.post(
             reverse(
-                'admin_detalle_pedido',
+                'confirmacion_pedido',
                 kwargs={'solicitud_id': self.solicitud.pk},
             ),
-            {
-                'accion': 'actualizar_direccion',
-                'direccion': 'Cra. 6 Nte. #51N76',
-                'confirmar_actualizacion': 'on',
-            },
+            {'direccion': 'Otra dirección'},
         )
 
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 404)
         self.solicitud.refresh_from_db()
         self.assertEqual(self.solicitud.direccion, 'Calle 5 # 10-20')
 

@@ -21,6 +21,63 @@
                 {% if solicitud.detalles_domicilio %}<br>{{ solicitud.detalles_domicilio }}{% endif %}
             </address>
         </section>
+        {% if puede_editar_entrega %}
+            <section class="panel order-receipt-section" aria-labelledby="delivery-edit-title">
+                <h2 id="delivery-edit-title">Actualizar datos de entrega</h2>
+                <p>Puedes corregir la dirección y el pin de Google Maps mientras el pedido no haya sido despachado.</p>
+                <form method="post" class="order-address-edit-form">
+                    {% csrf_token %}
+                    <div class="form-field">
+                        {{ form.direccion.label_tag }}
+                        {{ form.direccion }}
+                        {% for error in form.direccion.errors %}<p class="error-text" role="alert">{{ error }}</p>{% endfor %}
+                    </div>
+                    <div class="checkout-location">
+                        <div class="form-field">
+                            {{ form.codigo_postal.label_tag }}
+                            {{ form.codigo_postal }}
+                            {% for error in form.codigo_postal.errors %}<p class="error-text" role="alert">{{ error }}</p>{% endfor %}
+                        </div>
+                        <div class="form-field">
+                            {{ form.ciudad.label_tag }}
+                            {{ form.ciudad }}
+                            {% for error in form.ciudad.errors %}<p class="error-text" role="alert">{{ error }}</p>{% endfor %}
+                        </div>
+                        <div class="form-field">
+                            {{ form.comuna.label_tag }}
+                            {{ form.comuna }}
+                            {% for error in form.comuna.errors %}<p class="error-text" role="alert">{{ error }}</p>{% endfor %}
+                        </div>
+                    </div>
+                    <div class="form-field">
+                        {{ form.detalles_domicilio.label_tag }}
+                        {{ form.detalles_domicilio }}
+                        {% for error in form.detalles_domicilio.errors %}<p class="error-text" role="alert">{{ error }}</p>{% endfor %}
+                    </div>
+                    <div class="form-field">
+                        {{ form.url_ruta_google_maps.label_tag }}
+                        {{ form.url_ruta_google_maps }}
+                        {% if form.url_ruta_google_maps.help_text %}<p class="help-text">{{ form.url_ruta_google_maps.help_text }}</p>{% endif %}
+                        {% for error in form.url_ruta_google_maps.errors %}<p class="error-text" role="alert">{{ error }}</p>{% endfor %}
+                    </div>
+                    <div class="checkout-consent">
+                        {{ form.acepta_uso_datos }}
+                        {{ form.acepta_uso_datos.label_tag }}
+                        {% for error in form.acepta_uso_datos.errors %}<p class="error-text" role="alert">{{ error }}</p>{% endfor %}
+                    </div>
+                    <div class="form-field">
+                        <label>
+                            {{ form.confirmar_actualizacion }}
+                            {{ form.confirmar_actualizacion.label }}
+                        </label>
+                        {% for error in form.confirmar_actualizacion.errors %}<p class="error-text" role="alert">{{ error }}</p>{% endfor %}
+                    </div>
+                    <button class="btn btn-secondary" type="submit">Guardar datos de entrega</button>
+                </form>
+            </section>
+        {% elif solicitud.estado_codigo == "despachado" or solicitud.estado_codigo == "entregado" %}
+            <p class="order-route-status">La dirección ya no se puede cambiar porque el pedido fue despachado.</p>
+        {% endif %}
         <section class="panel order-receipt-section">
             <h2>Productos solicitados</h2>
             <ul class="checkout-product-list">
