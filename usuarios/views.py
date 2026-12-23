@@ -53,6 +53,7 @@ from .forms import (
 from .maps import (
     MapsDirectionsError,
     build_maps_directions_url,
+    format_maps_delivery_destination,
     validate_google_maps_directions_url,
 )
 from .models import (
@@ -1320,9 +1321,11 @@ def ruta_entrega(request, solicitud_id):
             status=409,
         )
 
-    destino = (
-        f"{solicitud.direccion}, {solicitud.comuna}, {solicitud.ciudad}, "
-        f"{solicitud.codigo_postal}, Colombia"
+    destino = format_maps_delivery_destination(
+        solicitud.direccion,
+        solicitud.comuna,
+        solicitud.ciudad,
+        solicitud.codigo_postal,
     )
     try:
         directions_url = (

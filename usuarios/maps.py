@@ -1,3 +1,4 @@
+import re
 from urllib.parse import urlencode, urlsplit
 
 
@@ -23,6 +24,39 @@ def validate_google_maps_directions_url(url):
             "Usa un enlace HTTPS de indicaciones de www.google.com/maps/dir/."
         )
     return url
+
+
+def format_maps_delivery_destination(direccion, comuna, ciudad, codigo_postal):
+    direccion = direccion.strip()
+    abreviaturas = (
+        (r"\b(?:cra|cr)\.?(?=\s|$)", "Carrera"),
+        (r"\b(?:cl|cll)\.?(?=\s|$)", "Calle"),
+        (r"\bav\.?(?=\s|$)", "Avenida"),
+        (r"\bdg\.?(?=\s|$)", "Diagonal"),
+        (r"\btv\.?(?=\s|$)", "Transversal"),
+        (r"\bnte\.?(?=\s|$)", "Norte"),
+    )
+    for patron, nombre_completo in abreviaturas:
+        direccion = re.sub(patron, nombre_completo, direccion, flags=re.IGNORECASE)
+    direccion = re.sub(
+        r"#\s*(\d+)\s*([NSEW])\s*-?\s*(\d+)\b",
+        r"#\1\2-\3",
+        direccion,
+        flags=re.IGNORECASE,
+    )
+
+    comuna = comuna.strip()
+    if not re.match(r"\Acomuna\b", comuna, flags=re.IGNORECASE):
+        comuna = f"Comuna {comuna}"
+
+    ciudad = ciudad.strip()
+    if "valle del cauca" not in ciudad.casefold():
+        ciudad = f"{ciudad}, Valle del Cauca"
+
+    return (
+        f"{direccion}, {comuna}, {ciudad}, Colombia, "
+        f"código postal {codigo_postal.strip()}"
+    )
 
 
 def build_maps_directions_url(origin, destination):

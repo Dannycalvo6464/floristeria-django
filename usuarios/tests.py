@@ -18,6 +18,7 @@ from usuarios.catalog import PRODUCTOS_FLORES_CALI
 from usuarios.maps import (
     MapsDirectionsError,
     build_maps_directions_url,
+    format_maps_delivery_destination,
     validate_google_maps_directions_url,
 )
 from usuarios.models import (
@@ -1990,7 +1991,13 @@ class DocumentoDIANWorkflowTest(TestCase):
         self.assertEqual(parsed_url.scheme, 'https')
         self.assertEqual(parsed_url.netloc, 'www.google.com')
         self.assertEqual(query['origin'], ['Floristería, Cali, Colombia'])
-        self.assertIn('Calle 5 # 10-20', query['destination'][0])
+        self.assertEqual(
+            query['destination'],
+            [
+                'Calle 5 # 10-20, Comuna 19, Cali, Valle del Cauca, '
+                'Colombia, código postal 760001'
+            ],
+        )
         self.assertNotIn('Torre privada 502', query['destination'][0])
         self.assertEqual(query['travelmode'], ['driving'])
 
@@ -2138,6 +2145,20 @@ class DocumentoDIANWorkflowTest(TestCase):
 
 
 class MapsDirectionsUrlTest(TestCase):
+    def test_format_maps_delivery_destination_expands_colombian_address(self):
+        destination = format_maps_delivery_destination(
+            'Cra. 6 Nte. #51N76',
+            '4',
+            'Cali',
+            '700001',
+        )
+
+        self.assertEqual(
+            destination,
+            'Carrera 6 Norte #51N-76, Comuna 4, Cali, Valle del Cauca, '
+            'Colombia, código postal 700001',
+        )
+
     def test_build_maps_directions_url_encodes_directions_without_api_key(self):
         directions_url = build_maps_directions_url(
             'Cali, Valle del Cauca, Colombia',
