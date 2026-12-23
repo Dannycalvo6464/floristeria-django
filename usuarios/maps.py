@@ -38,9 +38,33 @@ def format_maps_delivery_destination(direccion, comuna, ciudad, codigo_postal):
     )
     for patron, nombre_completo in abreviaturas:
         direccion = re.sub(patron, nombre_completo, direccion, flags=re.IGNORECASE)
+    tipos_via = (
+        (r"carrera|cra\.?|cr\.?", "Carrera"),
+        (r"calle|cll\.?|cl\.?", "Calle"),
+        (r"avenida|av\.?", "Avenida"),
+        (r"diagonal|dg\.?", "Diagonal"),
+        (r"transversal|tv\.?", "Transversal"),
+    )
+    orientaciones = {
+        "n": "Norte",
+        "s": "Sur",
+        "e": "Este",
+        "o": "Oeste",
+    }
+    for tipo_patron, nombre_tipo in tipos_via:
+        direccion = re.sub(r"\s*#\s*", " #", direccion).strip()
+        direccion = re.sub(
+            rf"\b(?:{tipo_patron})\s*(\d+)\s*([nseo])(?=#|\b)",
+            lambda match: (
+                f"{nombre_tipo} {match.group(1)} "
+                f"{orientaciones[match.group(2).lower()]}"
+            ),
+            direccion,
+            flags=re.IGNORECASE,
+        )
     direccion = re.sub(
         r"#\s*(\d+)\s*([NSEW])\s*-?\s*(\d+)\b",
-        r"#\1\2-\3",
+        lambda match: f"#{match.group(1)}{match.group(2).upper()}-{match.group(3)}",
         direccion,
         flags=re.IGNORECASE,
     )

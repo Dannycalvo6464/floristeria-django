@@ -1994,7 +1994,7 @@ class DocumentoDIANWorkflowTest(TestCase):
         self.assertEqual(
             query['destination'],
             [
-                'Calle 5 # 10-20, Comuna 19, Cali, Valle del Cauca, '
+                'Calle 5 #10-20, Comuna 19, Cali, Valle del Cauca, '
                 'Colombia, código postal 760001'
             ],
         )
@@ -2146,18 +2146,20 @@ class DocumentoDIANWorkflowTest(TestCase):
 
 class MapsDirectionsUrlTest(TestCase):
     def test_format_maps_delivery_destination_expands_colombian_address(self):
-        destination = format_maps_delivery_destination(
-            'Cra. 6 Nte. #51N76',
-            '4',
-            'Cali',
-            '700001',
-        )
+        for address in ('Cra. 6 Nte. #51N76', 'Carrera6n#51n76'):
+            with self.subTest(address=address):
+                destination = format_maps_delivery_destination(
+                    address,
+                    '4',
+                    'Cali',
+                    '700001',
+                )
 
-        self.assertEqual(
-            destination,
-            'Carrera 6 Norte #51N-76, Comuna 4, Cali, Valle del Cauca, '
-            'Colombia, código postal 700001',
-        )
+                self.assertEqual(
+                    destination,
+                    'Carrera 6 Norte #51N-76, Comuna 4, Cali, Valle del Cauca, '
+                    'Colombia, código postal 700001',
+                )
 
     def test_build_maps_directions_url_encodes_directions_without_api_key(self):
         directions_url = build_maps_directions_url(
